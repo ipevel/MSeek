@@ -188,7 +188,7 @@ export function phoneTests(platform: "ios" | "android") {
       app = await empty();
       await app.waitFor(`text:${zh.firstTitle}`);
       await app.press("id:sign-in");
-      await app.waitFor("text:列表在线获取，新服务商不用更新 App；没有标志的服务商显示名称首字");
+      await app.waitFor("text:验证服务商");
     });
   }
 }
