@@ -87,10 +87,7 @@ fn a_provider_link_names_an_https_origin() {
     let example = "https://example.com";
     for (link, expected) in [
         ("mseek://provider?url=https%3A%2F%2Fexample.com", example),
-        (
-            "mseek://provider?url=https%3A%2F%2Fexample.com%2F",
-            example,
-        ),
+        ("mseek://provider?url=https%3A%2F%2Fexample.com%2F", example),
         ("mseek://provider/?url=https://example.com", example),
         (
             "MSeek://Provider?url=HTTPS%3A%2F%2FPanel.Example.COM",

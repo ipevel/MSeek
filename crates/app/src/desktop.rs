@@ -40,8 +40,7 @@ impl DesktopService {
                     };
                 }
                 if !matches!(platform, ClientPlatform::Windows | ClientPlatform::Linux)
-                    || std::env::var_os("MSEEK_DEV_SOCKET")
-                        .is_some_and(|value| !value.is_empty())
+                    || std::env::var_os("MSEEK_DEV_SOCKET").is_some_and(|value| !value.is_empty())
                 {
                     return Err(AppError::new(
                         "unsupported_method",

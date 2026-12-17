@@ -73,10 +73,7 @@ fn control_is_scoped_to_packaged_units() {
         systemctl("disable"),
         ["stop", "mseek.service", "mseek.socket"]
     );
-    assert_eq!(
-        systemctl("uninstall"),
-        ["disable", "--now", "mseek.socket"]
-    );
+    assert_eq!(systemctl("uninstall"), ["disable", "--now", "mseek.socket"]);
     assert!(service("other").is_err());
 }
 #[cfg(any(windows, test))]

@@ -1,0 +1,194 @@
+name: Package (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic version, e.g. 0.1.0'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-unsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: '1.97.1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  GOTOOLCHAIN: local
+  MISE_DISABLE_TOOLS: android-sdk,rust,java,actionlint,shellcheck
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v${{ inputs.version }}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft \
+              --target "$GITHUB_SHA" \
+              --title "MSeek ${{ inputs.version }} (unsigned)" \
+              --generate-notes
+          fi
+          echo "Release $tag is ready"
+
+  desktop:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-26, app: macos, arch: arm64}
+          - {runner: macos-26-intel, app: macos, arch: amd64}
+          - {runner: windows-2025, app: windows, arch: amd64, machine: x64}
+          - {runner: windows-11-arm, app: windows, arch: arm64, machine: arm64}
+          - {runner: ubuntu-24.04, app: linux, arch: amd64}
+          - {runner: ubuntu-24.04-arm, app: linux, arch: arm64}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      APP: ${{ matrix.app }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          cache: false
+      - run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo xtask set-version "$VERSION"
+      - if: matrix.app == 'windows'
+        shell: pwsh
+        run: |
+          vcpkg install sqlite3:${{ matrix.machine }}-windows-static
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+          dotnet tool install --global wix --version '5.*'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - if: matrix.app == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsqlite3-dev
+          mise install nfpm@2.49.2
+      - name: Build unsigned package
+        run: |
+          set -euo pipefail
+          case "$APP" in
+            macos) cargo xtask package --target macos --arch "$ARCH" --sign unsigned ;;
+            windows) cargo xtask package --target windows --arch "$ARCH" --sign unsigned ;;
+            linux) mise exec nfpm@2.49.2 -- cargo xtask package --target linux --arch "$ARCH" --sign unsigned ;;
+          esac
+      - name: Attach artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          case "$APP" in
+            macos)
+              files=(target/desktop/macos/release/*/MSeek-"$VERSION"-macos-*.dmg)
+              for archive in target/desktop/macos/release/*/"MSeek for Mac-$VERSION-macos-"*.tar.gz; do
+                asset="MSeek-for-Mac-$VERSION-macos-$ARCH.tar.gz"
+                mv "$archive" "$asset"
+                files+=("$asset")
+              done
+              ;;
+            windows)
+              files=(target/desktop/windows/release/*/MSeek-"$VERSION"-windows-*.msi
+                     target/desktop/windows/release/*/MSeek-"$VERSION"-windows-*.zip)
+              ;;
+            linux)
+              files=(target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.deb
+                     target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.rpm
+                     target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.tar.gz)
+              ;;
+          esac
+          printf 'artifact: %s\n' "${files[@]}"
+          test "${#files[@]}" -gt 0
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          cache: false
+      - run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo xtask set-version "$VERSION"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.1' 'ndk;28.2.13676358' platform-tools
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - working-directory: android
+        run: |
+          ./gradlew --no-daemon :app:verifyReleaseLicenses :app:bundleRelease
+          ./gradlew --no-daemon -PsplitApks=true :app:assembleRelease
+      - name: Attach artifacts
+        working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dir=app/build/outputs/apk/release
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apks=("$dir"/app-"$abi"-release*.apk)
+            test "${#apks[@]}" -eq 1
+            mv "${apks[0]}" "MSeek-$VERSION-android-$abi.apk"
+          done
+          universal=("$dir"/app-universal-release*.apk)
+          test "${#universal[@]}" -eq 1
+          mv "${universal[0]}" "MSeek-$VERSION-android.apk"
+          mv app/build/outputs/bundle/release/app-release.aab "MSeek-$VERSION-android.aab"
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber \
+            "MSeek-$VERSION-android-arm64-v8a.apk" \
+            "MSeek-$VERSION-android-armeabi-v7a.apk" \
+            "MSeek-$VERSION-android-x86_64.apk" \
+            "MSeek-$VERSION-android.apk" \
+            "MSeek-$VERSION-android.aab"
+
+  publish:
+    needs: [desktop, android]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          count=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets | length')
+          echo "verified $count assets on $tag"
+          test "$count" -ge 15
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
