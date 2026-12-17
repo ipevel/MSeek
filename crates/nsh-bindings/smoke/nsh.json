@@ -1,0 +1,10 @@
+{
+  "name": "BindingSmoke",
+  "id": "org.mseek.smoke",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-bindings": { "path": ".." },
+    "fixture": { "path": "fixture" }
+  }
+}

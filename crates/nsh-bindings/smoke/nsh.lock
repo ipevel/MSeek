@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "fixture",
+      "version": "0.1.0",
+      "path": "fixture",
+      "module": "fixture"
+    },
+    {
+      "name": "nsh-bindings",
+      "version": "0.1.0",
+      "path": "..",
+      "module": "mseek"
+    }
+  ]
+}

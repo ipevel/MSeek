@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now mseek.socket
+    systemctl try-restart mseek.service
+else
+    systemctl enable mseek.socket
+fi
+update-mime-database /usr/share/mime
+update-desktop-database /usr/share/applications
+gtk-update-icon-cache -qtf /usr/share/icons/hicolor || true

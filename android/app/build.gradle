@@ -1,0 +1,163 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+    id 'org.jetbrains.kotlin.android' version '2.1.21'
+}
+
+def generated = layout.buildDirectory.dir('generated/host').get().asFile
+def embed = new File(generated, 'nsh-embed-android')
+def runtime = tasks.register('embedRuntime') {
+    outputs.files(new File(embed, 'nsh.aar'), new File(embed, 'nsh-dev.aar'))
+    doLast {
+        def archive = new File(generated, 'embed.zip')
+        def url = 'https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-embed-android.zip'
+        if (!archive.exists()) new URL(url).withInputStream { input -> archive.withOutputStream { it << input } }
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        archive.eachByte(65536) { bytes, size -> digest.update(bytes, 0, size) }
+        if (digest.digest().encodeHex().toString() != 'aee36e3f63a01d04aee601e3437a744e6c2cc01aa27a85eaaf7c224f50f1e818') {
+            delete archive
+            throw new GradleException('NSH archive checksum mismatch')
+        }
+        copy { from zipTree(archive); into generated }
+    }
+}
+
+def splitApks = providers.gradleProperty('splitApks').getOrElse('false').toBoolean()
+
+android {
+    namespace 'org.mseek.app'
+    compileSdk 35
+    buildToolsVersion '35.0.1'
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'org.mseek.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        if (!splitApks) {
+            ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        }
+    }
+    if (splitApks) {
+        splits {
+            abi {
+                enable true
+                reset()
+                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+                universalApk true
+            }
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = splitApks
+        }
+        resources {
+            excludes += [
+                'google/protobuf/*.proto',
+                'core/java_features_proto-descriptor-set.proto.bin',
+                '**/*.kotlin_builtins',
+                'kotlin-tooling-metadata.json',
+            ]
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        if (System.getenv('ANDROID_KEYSTORE_PATH')) {
+            release {
+                storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { buildConfigField 'boolean', 'NSH_DEV', providers.gradleProperty('nshDev').getOrElse('false').toBoolean().toString() }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            buildConfigField 'boolean', 'NSH_DEV', 'false'
+            if (System.getenv('ANDROID_KEYSTORE_PATH')) signingConfig signingConfigs.release
+        }
+    }
+    sourceSets.main {
+        java.srcDir new File(generated, 'proto')
+        assets.srcDir new File(generated, 'assets')
+        jniLibs.srcDir layout.buildDirectory.dir('core')
+    }
+}
+
+['debug': 'nsh-dev.aar', 'release': 'nsh.aar'].each { variant, aar ->
+    def classes = tasks.register("${variant}Embedding", Zip) {
+        dependsOn runtime
+        from(zipTree(new File(embed, aar))) { exclude 'jni/**' }
+        destinationDirectory = new File(generated, 'embedding')
+        archiveFileName = aar
+    }
+    dependencies.add("${variant}Implementation", files(classes.flatMap { it.archiveFile }))
+    def nativeBuild = tasks.register("${variant}Runtime", Exec) {
+        inputs.files fileTree('../runtime') { exclude 'target/**' }, file('../build-runtime.sh'),
+            fileTree('../../crates'), fileTree('../../proto'), fileTree('../../resources'),
+            file('../../Cargo.toml'), file('../../product.json'), file('../../core/go.mod')
+        outputs.dir layout.buildDirectory.dir("runtime/$variant")
+        commandLine 'bash', '../build-runtime.sh', variant
+    }
+    android.sourceSets[variant].jniLibs.srcDir layout.buildDirectory.dir("runtime/$variant")
+    tasks.matching { it.name == "merge${variant.capitalize()}JniLibFolders" }.configureEach {
+        dependsOn nativeBuild
+    }
+}
+
+dependencies {
+    implementation 'com.google.protobuf:protobuf-javalite:4.33.4'
+}
+
+tasks.register('controlProto', Exec) {
+    workingDir '../../proto'
+    inputs.file '../../proto/mseek/protocol/control.proto'
+    def output = new File(generated, 'proto')
+    outputs.dir output
+    commandLine 'protoc', "--java_out=lite:$output", 'mseek/protocol/control.proto'
+}
+
+tasks.register('phoneBundle', Exec) {
+    inputs.files fileTree('../../app') { exclude '**/.nsh/**', '**/target/**' }
+    def output = new File(generated, 'assets/nsh')
+    outputs.dir output
+    doFirst { delete output }
+    commandLine 'nsh', 'build', '../../app/android/App.tsx', '--release', '--out', output
+    doLast {
+        delete new File(output, 'bundle.js'), new File(output, 'bundle.js.map')
+    }
+}
+
+tasks.register('goCore', Exec) {
+    inputs.files fileTree('../../core'), file('../build-core.sh'), file('build.gradle')
+    environment 'APP_VERSION', android.defaultConfig.versionName
+    outputs.dir layout.buildDirectory.dir('core')
+    commandLine '../build-core.sh'
+}
+
+preBuild.dependsOn runtime, 'controlProto', 'phoneBundle', 'goCore'
+
+tasks.register('verifyReleaseLicenses') {
+    dependsOn 'releaseEmbedding'
+    doLast {
+        def reviewed = ['com.google.protobuf:protobuf-javalite:4.33.4',
+                        'org.jetbrains.kotlin:kotlin-stdlib:2.1.21',
+                        'org.jetbrains:annotations:13.0'] as Set
+        def graph = configurations.releaseRuntimeClasspath
+        def artifacts = graph.resolvedConfiguration.resolvedArtifacts
+        def unreviewed = artifacts.collect { it.moduleVersion.id.toString() } - reviewed
+        def local = graph.files - artifacts.collect { it.file } - [new File(generated, 'embedding/nsh.aar')]
+        if (unreviewed || local) {
+            throw new GradleException("Review release licenses before shipping: $unreviewed $local")
+        }
+    }
+}

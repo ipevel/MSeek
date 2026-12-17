@@ -1,0 +1,9 @@
+[tools]
+rust = { version = "1.97", profile = "default", targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android", "aarch64-apple-ios", "aarch64-apple-ios-sim"] }
+go = "1.27.5"
+java = "temurin-17"
+"github:longbridge/nsh" = "0.9.0"
+android-sdk = "24.0"
+protoc = "33.4"
+actionlint = "1.7.12"
+shellcheck = "0.12.0"

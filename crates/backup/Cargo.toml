@@ -1,0 +1,34 @@
+[package]
+name = "backup"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+testing = []
+
+[dependencies]
+product.workspace = true
+store.workspace = true
+net.workspace = true
+async-trait.workspace = true
+url.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = "0.11"
+unicode-segmentation = "1"
+
+tempfile = "3"
+base64 = "0.22"
+getrandom = "0.4"
+uuid = { version = "1", features = ["v4"] }
+reqwest.workspace = true
+tokio = { workspace = true, features = ["net","io-util","time","rt"] }
+
+[dev-dependencies]
+backup = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros","test-util"] }
+testkit.workspace = true

@@ -1,0 +1,18 @@
+[Unit]
+Description=MSeek tunnel service
+Requires=mseek.socket
+After=mseek.socket network.target
+
+[Service]
+Type=notify
+User=root
+StateDirectory=mseek
+StateDirectoryMode=0700
+CacheDirectory=mseek
+CacheDirectoryMode=0700
+UMask=0077
+ExecStartPre=/opt/mseek/mseek-service -cleanup
+ExecStart=/opt/mseek/mseek-service -system
+ExecStopPost=/opt/mseek/mseek-service -cleanup
+Restart=always
+RestartSec=1

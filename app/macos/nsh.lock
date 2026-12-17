@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-bindings",
+      "version": "0.1.0",
+      "path": "../../crates/nsh-bindings",
+      "module": "mseek"
+    }
+  ]
+}

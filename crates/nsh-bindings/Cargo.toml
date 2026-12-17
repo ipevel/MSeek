@@ -1,0 +1,37 @@
+[package]
+name = "nsh-bindings"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+app.workspace = true
+ffi.workspace = true
+nsh-core.workspace = true
+accounts.workspace = true
+backup.workspace = true
+client.workspace = true
+platform.workspace = true
+profiles.workspace = true
+store.workspace = true
+tokio = { workspace = true, features = ["rt", "fs", "io-util", "macros"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rusqlite = { workspace = true, features = ["bundled"] }
+
+[dev-dependencies]
+testkit.workspace = true
+tempfile = "3"
+nsh-core = { workspace = true, features = ["declarations"] }
+
+[features]
+default = ["control", "foreign"]
+control = ["app/control"]
+foreign = ["app/foreign", "ffi/foreign"]
+apple-manager = ["app/apple-manager"]
+
+[[example]]
+name = "native"
+crate-type = ["cdylib"]

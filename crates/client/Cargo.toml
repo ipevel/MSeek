@@ -1,0 +1,30 @@
+[package]
+name = "client"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+product.workspace = true
+async-trait.workspace = true
+base64 = { version = "0.22", optional = true }
+regex = { version = "1", optional = true }
+serde_json = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_yaml_ng = { version = "0.10", optional = true }
+protocol = { workspace = true, optional = true, features = ["tokio"] }
+prost = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["io-util", "macros", "net", "rt", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+default = ["control"]
+composition-json = ["dep:serde"]
+control = ["dep:protocol", "dep:prost", "dep:tokio"]
+apple-manager = ["control"]
+foreign = ["control"]
+testing = ["dep:base64", "dep:regex", "dep:serde_json", "dep:serde_yaml_ng"]

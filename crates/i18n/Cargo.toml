@@ -1,0 +1,12 @@
+[package]
+name = "i18n"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+regex = "1"
+unicode-normalization = "0.1"

@@ -1,0 +1,31 @@
+[package]
+name = "accounts"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+product.workspace = true
+store.workspace = true
+net.workspace = true
+async-trait.workspace = true
+url.workspace = true
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+uuid = { version = "1", features = ["v5"] }
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+protocol.workspace = true
+httpdate = "1"
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
+sha2 = "0.11"
+tempfile = "3"
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+testkit.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "net", "test-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

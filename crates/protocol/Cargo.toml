@@ -1,0 +1,15 @@
+[package]
+name = "protocol"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+product.workspace = true
+prost.workspace = true
+tokio = { workspace = true, optional = true, features = ["io-util"] }
+
+[build-dependencies]
+prost-build.workspace = true

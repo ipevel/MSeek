@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "org.mseek.ffi"
+cdylib_name = "nsh"
+
+[bindings.swift]
+module_name = "MSeek"

@@ -1,0 +1,249 @@
+name: CI
+on:
+  push:
+    branches: [develop]
+    paths-ignore: ['**/*.md', 'docs/**', 'LICENSE*']
+  pull_request:
+    branches: [develop, main]
+    paths-ignore: ['**/*.md', 'docs/**', 'LICENSE*']
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.97.1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  GOTOOLCHAIN: local
+  MISE_DISABLE_TOOLS: android-sdk,rust,java,actionlint,shellcheck
+
+jobs:
+  platform:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ (matrix.app == 'macos' || matrix.app == 'linux') && 90 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-26, app: macos}
+          - {runner: windows-2025, app: windows}
+          - {runner: ubuntu-24.04, app: linux}
+          - {runner: ubuntu-24.04, app: android}
+    env:
+      MISE_DISABLE_TOOLS: ${{ matrix.app == 'linux' && 'android-sdk,rust,java' || 'android-sdk,rust,java,actionlint,shellcheck' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - if: matrix.app == 'android'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - if: matrix.app == 'android'
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :app:dependencies | tee "$RUNNER_TEMP/dependencies.log"
+          if grep -q ' FAILED' "$RUNNER_TEMP/dependencies.log"; then exit 1; fi
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ matrix.app }}-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'crates/**/Cargo.toml') }}
+          restore-keys: cargo-${{ matrix.app }}-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install sqlite3:x64-windows-static
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+      - if: matrix.app == 'linux'
+        run: |
+          mise exec -- actionlint
+          cargo fmt --all --check
+          cargo check -p nsh-bindings --no-default-features --locked
+      - if: matrix.app == 'macos'
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo check --workspace --exclude xtask --locked --target aarch64-apple-ios
+      - if: matrix.app != 'android'
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - if: matrix.app != 'android'
+        working-directory: core
+        run: |
+          go vet ./...
+          go vet -tags with_gvisor ./...
+          go test -tags with_gvisor ./...
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            go build -tags with_gvisor -buildmode=c-archive -o "$RUNNER_TEMP/core.a" ./apple
+          else
+            go build -tags with_gvisor -o "$RUNNER_TEMP/core" ./service
+          fi
+      - if: matrix.app == 'windows'
+        name: Link the bindings into one Windows library
+        run: cargo build -p nsh-bindings --example native --locked
+      - if: matrix.app == 'linux' || matrix.app == 'macos'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/nsh-target
+        run: |
+          check_app() (
+            cd "app/$1"
+            nsh check
+            nsh test
+            if [[ $1 == linux ]]; then
+              npx --yes -p typescript@5.9.3 tsc -p ../shared/api
+            fi
+          )
+          if [[ $RUNNER_OS == macOS ]]; then
+            check_app macos
+          else
+            check_app linux
+            check_app windows
+            check_app android
+          fi
+      - if: matrix.app == 'android'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.1' 'ndk;28.2.13676358' platform-tools
+          bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            rustup target add "$target"
+            clang=${target/armv7-/armv7a-}26-clang
+            export "CC_${target//-/_}=$bin/$clang" "AR_${target//-/_}=$bin/llvm-ar"
+            cargo check --locked --workspace --exclude xtask --target "$target"
+          done
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$bin/aarch64-linux-android26-clang" go -C core vet -tags with_gvisor ./android
+      - name: Link Android arm64 debug runtime
+        if: matrix.app == 'android'
+        run: |
+          bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          compiler="$bin/aarch64-linux-android26-clang"
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$bin/../sysroot --target=aarch64-linux-android26"
+          export CC_aarch64_linux_android="$compiler" CXX_aarch64_linux_android="$compiler++" AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$compiler"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+          CORE_VERSION=$(awk '$1 == "replace" && $2 == "github.com/metacubex/mihomo" {print $5}' core/go.mod)
+          export CORE_VERSION
+          cargo build --manifest-path android/runtime/Cargo.toml --locked --features dev --target aarch64-linux-android
+      - if: matrix.app == 'android'
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:verifyReleaseLicenses
+      - if: matrix.app == 'macos'
+        run: mise exec -- cargo test -p client --features foreign --locked
+      - if: matrix.app == 'macos'
+        name: Exercise the Unix-socket service
+        run: |
+          export MSEEK_DEV_SERVICE="$RUNNER_TEMP/service"
+          (cd core && mise exec -- go build -tags with_gvisor -o "$MSEEK_DEV_SERVICE" ./service)
+          mise exec -- cargo test -p app --lib dev_service --locked -- --ignored
+      - if: matrix.app == 'macos'
+        name: Check NSH registration and UniFFI in one downstream library
+        run: |
+          mise exec -- cargo build -p nsh-bindings --example native --features foreign,apple-manager --locked
+          nm -gU target/debug/examples/libnative.dylib > target/native-symbols.txt
+          grep ' _mseek_native_registration_check$' target/native-symbols.txt
+          grep ' _uniffi_ffi_fn_func_open_app$' target/native-symbols.txt
+          mise exec -- cargo run --manifest-path tools/bindgen/Cargo.toml --locked --target-dir target/bindgen -- \
+            generate --library target/debug/examples/libnative.dylib --language swift --language kotlin --out-dir target/native --no-format
+      - if: matrix.app == 'macos'
+        name: Compile the Swift binding
+        run: |
+          swiftc -parse-as-library -emit-library -module-name MSeek -Xcc -fmodule-map-file="$PWD/target/native/MSeekFFI.modulemap" \
+            target/native/MSeek.swift -Ltarget/debug/examples -lnative -o target/native/libMSeek.dylib
+      - if: matrix.app == 'macos'
+        run: mise exec -- cargo check -p nsh-bindings --no-default-features --locked
+
+  windows-package:
+    # The runner and the service as release builds them, unsigned and without the MSI: what they
+    # import must be on every supported Windows (`cargo xtask check-imports`).
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, arch: amd64, machine: x64}
+          - {runner: windows-11-arm, arch: arm64, machine: arm64}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-package-${{ matrix.machine }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-package-${{ matrix.machine }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - shell: pwsh
+        run: |
+          vcpkg install sqlite3:${{ matrix.machine }}-windows-static
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+      - run: cargo xtask package --target windows --arch ${{ matrix.arch }} --prepare
+
+  go-licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: go
+      - name: Check shipped Go dependencies
+        shell: bash
+        working-directory: core
+        run: |
+          GOROOT=$(go env GOROOT)
+          export GOROOT
+          export GOBIN="$RUNNER_TEMP"
+          go install github.com/google/go-licenses/v2@v2.0.1
+          export GO_LICENSES="$RUNNER_TEMP/go-licenses"
+          check() { bash ../.github/go-licenses.sh "$1"; }
+          check ./service
+          GOFLAGS=-tags=with_gvisor,with_naive,with_purego check ./service
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 check ./service
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOFLAGS=-tags=with_gvisor,with_naive,with_purego check ./service
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 check ./apple
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 GOFLAGS=-tags=with_gvisor check ./apple
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export GOOS=android CGO_ENABLED=1 GOFLAGS=-tags=with_gvisor
+          GOARCH=arm64 CC="$bin/aarch64-linux-android26-clang" check ./android
+          GOARCH=amd64 CC="$bin/x86_64-linux-android26-clang" check ./android
+
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: mise exec cargo-deny@0.22.3 -- cargo deny --locked check

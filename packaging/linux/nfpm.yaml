@@ -1,0 +1,45 @@
+name: mseek
+version: ${VERSION}
+arch: ${ARCH}
+platform: linux
+maintainer: MSeek contributors <mseek@users.noreply.github.com>
+description: MSeek desktop client and tunnel service
+license: GPL-3.0-only
+homepage: https://github.com/ipevel/MSeek
+overrides:
+  deb:
+    depends: [systemd, pkexec, polkitd, desktop-file-utils, shared-mime-info, hicolor-icon-theme, 'libgtk-4-1 (>= 4.14)', libwebkitgtk-6.0-4]
+  rpm:
+    depends: [systemd, polkit, desktop-file-utils, shared-mime-info, hicolor-icon-theme, 'gtk4 >= 4.14', webkitgtk6.0]
+scripts:
+  postinstall: postinstall
+  preremove: preremove
+  postremove: postremove
+contents:
+  - src: ${UI}/MSeek
+    dst: /opt/mseek/mseek-ui
+    file_info: {mode: 0755}
+  - src: ${UI}/mseek-service
+    dst: /opt/mseek/mseek-service
+    file_info: {mode: 0755}
+  - src: ${UI}/nsh
+    dst: /opt/mseek/nsh
+    type: tree
+  - src: ${UI}/package-format
+    dst: /opt/mseek/package-format
+  - src: mseek.service
+    dst: /usr/lib/systemd/system/mseek.service
+  - src: mseek.socket
+    dst: /usr/lib/systemd/system/mseek.socket
+  - src: org.mseek.app.policy
+    dst: /usr/share/polkit-1/actions/org.mseek.app.policy
+  - src: org.mseek.app.xml
+    dst: /usr/share/mime/packages/org.mseek.app.xml
+  - src: ${UI}/org.mseek.app.desktop
+    dst: /usr/share/applications/org.mseek.app.desktop
+  - src: ${UI}/org.mseek.app.png
+    dst: /usr/share/icons/hicolor/256x256/apps/org.mseek.app.png
+  - src: ../../app/icons/linux.png
+    dst: /usr/share/icons/hicolor/1024x1024/apps/org.mseek.app.png
+  - src: ${UI}/org.mseek.app.metainfo.xml
+    dst: /usr/share/metainfo/org.mseek.app.metainfo.xml

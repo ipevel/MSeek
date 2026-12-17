@@ -1,0 +1,13 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# Windows: the C runtime linked in, so no VCRUNTIME140.dll has to be installed, and Media Foundation
+# loaded at the first sound or video, so N editions without the Media Feature Pack still start.
+# `cargo xtask check-imports` holds the runner to it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = [
+  "-C", "target-feature=+crt-static",
+  "-C", "link-arg=/DELAYLOAD:mfplat.dll",
+  "-C", "link-arg=/DELAYLOAD:mfreadwrite.dll",
+  "-C", "link-arg=delayimp.lib",
+]

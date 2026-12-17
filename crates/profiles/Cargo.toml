@@ -1,0 +1,34 @@
+[package]
+name = "profiles"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+product.workspace = true
+client = { workspace = true, features = ["composition-json"] }
+serde_yaml_ng = "0.10"
+ipnet = "2"
+serde.workspace = true
+store.workspace = true
+net.workspace = true
+accounts.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+url.workspace = true
+protocol.workspace = true
+reqwest.workspace = true
+base64 = "0.22"
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
+percent-encoding = "2"
+sha2 = "0.11"
+serde_json.workspace = true
+fancy-regex = "0.20"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+testkit.workspace = true
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

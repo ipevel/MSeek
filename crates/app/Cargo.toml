@@ -1,0 +1,37 @@
+[package]
+name = "app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+async-trait.workspace = true
+product.workspace = true
+client.workspace = true
+store.workspace = true
+net.workspace = true
+accounts.workspace = true
+profiles.workspace = true
+backup.workspace = true
+i18n.workspace = true
+platform.workspace = true
+serde_json.workspace = true
+serde_yaml_ng = "0.10"
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "macros"] }
+url.workspace = true
+uuid = { version = "1", features = ["v4"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+
+[features]
+default = ["control"]
+control = ["client/control", "tokio/net"]
+apple-manager = ["control", "client/apple-manager"]
+foreign = ["client/foreign"]
+
+[dev-dependencies]
+serde.workspace = true
+static_assertions = "1"
+tokio = { workspace = true, features = ["test-util"] }
+testkit.workspace = true

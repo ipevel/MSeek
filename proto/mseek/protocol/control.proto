@@ -1,0 +1,536 @@
+syntax = "proto3";
+package mseek.control.v1;
+
+option go_package = "github.com/ipevel/MSeek/core/internal/controlpb;controlpb";
+
+message Request {
+  reserved 50, 51, 53, 54, 59, 60;
+  reserved "list_geo_categories", "preview_group", "convert_to_plan", "export_plan", "get_geo_update", "upload_geo";
+
+  uint32 protocol_version = 1;
+  uint64 id = 2;
+  uint32 timeout_ms = 3;
+  int64 deadline_unix_ms = 4;
+  oneof method {
+    GetInfoRequest get_info = 10;
+    ClaimRequest claim = 11;
+    ValidateRequest validate = 12;
+    StartRequest start = 13;
+    ReloadRequest reload = 14;
+    StopRequest stop = 15;
+    SetSystemProxyRequest set_system_proxy = 16;
+
+    GetStatusRequest get_status = 30;
+    SetModeRequest set_mode = 31;
+    ListGroupsRequest list_groups = 32;
+    GetGroupRequest get_group = 33;
+    SelectProxyRequest select_proxy = 34;
+    HealthCheckRequest health_check = 35;
+    TestDelayRequest test_delay = 36;
+    ListProvidersRequest list_providers = 37;
+    UpdateProviderRequest update_provider = 38;
+    ListRulesRequest list_rules = 39;
+    CloseConnectionRequest close_connection = 40;
+    CloseAllConnectionsRequest close_all_connections = 41;
+    FlushFakeIPRequest flush_fake_ip = 42;
+    FlushDNSCacheRequest flush_dns_cache = 43;
+    SubscribeLogsRequest subscribe_logs = 44;
+    SubscribeTrafficRequest subscribe_traffic = 45;
+    SubscribeConnectionsRequest subscribe_connections = 46;
+    PollEventsRequest poll_events = 47;
+    UnsubscribeRequest unsubscribe = 48;
+
+    InspectSourceRequest inspect_source = 49;
+    MatchRuleRequest match_rule = 52;
+
+    RegisterWarpRequest register_warp = 55;
+    ListVpnGateRequest list_vpn_gate = 56;
+
+    GetMeshStatusRequest get_mesh_status = 57;
+    LoginMeshRequest login_mesh = 58;
+  }
+}
+
+message Response {
+  reserved 50, 51, 53, 54, 59, 60;
+  reserved "list_geo_categories", "preview_group", "convert_to_plan", "export_plan", "get_geo_update", "upload_geo";
+
+  uint32 protocol_version = 1;
+  uint64 id = 2;
+  oneof result {
+    Error error = 3;
+    Empty empty = 4;
+    GetInfoResponse get_info = 10;
+    CompositionReport composition = 12;
+    GetStatusResponse get_status = 30;
+    ListGroupsResponse list_groups = 32;
+    GetGroupResponse get_group = 33;
+    TestDelayResponse test_delay = 36;
+    ListProvidersResponse list_providers = 37;
+    ListRulesResponse list_rules = 39;
+    SubscribeResponse subscribe = 44;
+    PollEventsResponse poll_events = 47;
+    InspectSourceResponse inspect_source = 49;
+    MatchRuleResponse match_rule = 52;
+    RegisterWarpResponse register_warp = 55;
+    ListVpnGateResponse list_vpn_gate = 56;
+    GetMeshStatusResponse get_mesh_status = 57;
+    LoginMeshResponse login_mesh = 58;
+  }
+}
+
+message Empty {}
+
+message Error {
+  string code = 1;
+  string message = 2;
+  bool retryable = 3;
+}
+
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_STOPPED = 1;
+  RUN_STATE_STARTING = 2;
+  RUN_STATE_RUNNING = 3;
+  RUN_STATE_STOPPING = 4;
+  RUN_STATE_FAILED = 5;
+}
+
+enum Ownership {
+  OWNERSHIP_UNSPECIFIED = 0;
+  OWNERSHIP_AVAILABLE = 1;
+  OWNERSHIP_CALLER = 2;
+  OWNERSHIP_OTHER = 3;
+}
+
+message GetInfoRequest {}
+message GetInfoResponse {
+  uint32 protocol_version = 1;
+  string service_version = 2;
+  string core_version = 3;
+  RunState state = 4;
+  Ownership ownership = 5;
+}
+
+message ClaimRequest {
+  bool take_over = 1;
+}
+
+enum TunStack {
+  TUN_STACK_UNSPECIFIED = 0;
+  TUN_STACK_SYSTEM = 1;
+  TUN_STACK_MIPS = 2;
+  TUN_STACK_GVISOR = 3;
+  TUN_STACK_MIXED = 4;
+}
+
+message RunOptions {
+  bool tun_enabled = 1;
+  bool system_proxy_enabled = 2;
+  uint32 mixed_port = 3;
+  bool allow_lan = 4;
+  TunStack tun_stack = 5;
+}
+
+message ValidateRequest {
+  oneof source {
+    string config_yaml = 1;
+    Composition composition = 4;
+  }
+  repeated string overrides = 2;
+}
+message StartRequest {
+  oneof source {
+    string config_yaml = 1;
+    Composition composition = 4;
+  }
+  repeated string overrides = 2;
+  RunOptions options = 3;
+}
+message ReloadRequest {
+  oneof source {
+    string config_yaml = 1;
+    Composition composition = 4;
+  }
+  repeated string overrides = 2;
+  RunOptions options = 3;
+}
+
+message Composition {
+  repeated CompositionSource sources = 1;
+  string info_filter = 2;
+  string plan_json = 3;
+  Egress egress = 4;
+  repeated MeshNetwork mesh = 5;
+}
+message MeshNetwork {
+  string id = 1;
+  string name = 2;
+  string via = 3;
+  oneof network {
+    TailscaleNetwork tailscale = 10;
+    ZeroTierNetwork zerotier = 11;
+    EasyTierNetwork easytier = 12;
+  }
+}
+message TailscaleNetwork {
+  string auth_key = 1;
+  string control_url = 2;
+  string hostname = 3;
+  optional bool accept_routes = 4;
+  string exit_node = 5;
+  bool always_derp = 6;
+  bool low_power = 7;
+}
+message ZeroTierNetwork {
+  string network_id = 1;
+  string identity_secret = 2;
+}
+message EasyTierNetwork {
+  string network_name = 1;
+  string network_secret = 2;
+  repeated string peers = 3;
+  string ipv4 = 4;
+  string hostname = 5;
+}
+message Egress {
+  WarpAccount warp = 1;
+  reserved 2;
+  repeated VpnGateServer vpn_gate = 3;
+}
+enum WarpProtocol {
+  WARP_PROTOCOL_UNSPECIFIED = 0;
+  WARP_PROTOCOL_MASQUE_H2 = 1;
+  WARP_PROTOCOL_MASQUE_H3 = 2;
+  WARP_PROTOCOL_WIREGUARD = 3;
+}
+message WarpAccount {
+  string device_id = 1;
+  string token = 2;
+  WarpProtocol protocol = 3;
+  string private_key = 4;
+  string peer_public_key = 5;
+  string endpoint = 6;
+  string address_v4 = 7;
+  string address_v6 = 8;
+  string client_id = 9;
+  int64 registered_at_unix_ms = 10;
+}
+message CompositionSource {
+  string id = 1;
+  string name = 2;
+  string yaml = 3;
+}
+
+message CompositionReport {
+  repeated CompositionWarning warnings = 1;
+  repeated ComposedGroup groups = 2;
+  repeated Rule rules = 3;
+  repeated PoolNode nodes = 4;
+  repeated MeshOutbound mesh = 5;
+}
+message MeshOutbound {
+  string id = 1;
+  string name = 2;
+  string type = 3;
+  string source_id = 4;
+}
+message CompositionWarning {
+  string entry_id = 1;
+  string reason = 2;
+  string target = 3;
+}
+enum GroupKind {
+  GROUP_KIND_UNSPECIFIED = 0;
+  GROUP_KIND_BUILTIN = 1;
+  GROUP_KIND_REGION = 2;
+  GROUP_KIND_CUSTOM = 3;
+}
+message ComposedGroup {
+  string id = 1;
+  string name = 2;
+  GroupKind kind = 3;
+  string region = 4;
+  uint32 node_count = 5;
+}
+message PoolNode {
+  string name = 1;
+  string original_name = 2;
+  string source_id = 3;
+  string type = 4;
+  string region = 5;
+}
+message StopRequest {}
+message SetSystemProxyRequest { bool enabled = 1; }
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_RULE = 1;
+  MODE_GLOBAL = 2;
+  MODE_DIRECT = 3;
+}
+
+message GetStatusRequest {}
+enum RecoveryState {
+  RECOVERY_STATE_NONE = 0;
+  RECOVERY_STATE_SLEEPING = 1;
+  RECOVERY_STATE_WAITING_NETWORK = 2;
+  RECOVERY_STATE_CONNECTING = 3;
+  RECOVERY_STATE_FAILED = 4;
+}
+message GetStatusResponse {
+  RunState state = 1;
+  Mode mode = 2;
+  uint64 started_at_unix_ms = 3;
+  uint64 memory_bytes = 4;
+  uint32 connection_count = 5;
+  optional Error last_error = 6;
+  bool tun_enabled = 7;
+  bool system_proxy_enabled = 8;
+  RecoveryState recovery_state = 9;
+  string recovery_error = 10;
+}
+message SetModeRequest { Mode mode = 1; }
+
+enum GroupSort {
+  GROUP_SORT_UNSPECIFIED = 0;
+  GROUP_SORT_NAME = 1;
+  GROUP_SORT_DELAY = 2;
+}
+enum DelayTest {
+  DELAY_TEST_UNSPECIFIED = 0;
+  DELAY_TEST_TCP = 1;
+}
+message Proxy {
+  string name = 1;
+  string type = 2;
+  optional uint32 delay_ms = 3;
+  optional uint32 tcp_delay_ms = 4;
+}
+message ProxyGroup {
+  string name = 1;
+  string type = 2;
+  string now = 3;
+  string test_url = 4;
+  repeated Proxy proxies = 5;
+}
+message ListGroupsRequest {
+  GroupSort sort = 1;
+  bool exclude_not_selectable = 2;
+}
+message ListGroupsResponse { repeated ProxyGroup groups = 1; }
+message GetGroupRequest {
+  string name = 1;
+  GroupSort sort = 2;
+}
+message GetGroupResponse { ProxyGroup group = 1; }
+message SelectProxyRequest {
+  string group = 1;
+  string proxy = 2;
+}
+message HealthCheckRequest {
+  string group = 1;
+  DelayTest test = 2;
+}
+message TestDelayRequest {
+  string proxy = 1;
+  string test_url = 2;
+  uint32 timeout_ms = 3;
+  DelayTest test = 4;
+}
+message TestDelayResponse { uint32 delay_ms = 1; }
+
+enum ProviderKind {
+  PROVIDER_KIND_UNSPECIFIED = 0;
+  PROVIDER_KIND_PROXY = 1;
+  PROVIDER_KIND_RULE = 2;
+}
+message Provider {
+  string name = 1;
+  ProviderKind kind = 2;
+  string vehicle_type = 3;
+  uint64 updated_at_unix_ms = 4;
+}
+message ListProvidersRequest {}
+message ListProvidersResponse { repeated Provider providers = 1; }
+message UpdateProviderRequest {
+  ProviderKind kind = 1;
+  string name = 2;
+}
+
+message Rule {
+  string type = 1;
+  string payload = 2;
+  string proxy = 3;
+  string entry_id = 4;
+}
+message ListRulesRequest {}
+message ListRulesResponse { repeated Rule rules = 1; }
+
+message CloseConnectionRequest { string id = 1; }
+message CloseAllConnectionsRequest {}
+message FlushFakeIPRequest {}
+message FlushDNSCacheRequest {}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARNING = 3;
+  LOG_LEVEL_ERROR = 4;
+}
+message SubscribeLogsRequest { LogLevel level = 1; }
+message SubscribeTrafficRequest {}
+message SubscribeConnectionsRequest {}
+message SubscribeResponse { uint64 subscription_id = 1; }
+message PollEventsRequest {
+  uint64 subscription_id = 1;
+  uint32 max_events = 2;
+}
+message PollEventsResponse {
+  repeated Event events = 1;
+  uint64 dropped = 2;
+}
+message UnsubscribeRequest { uint64 subscription_id = 1; }
+
+message Event {
+  oneof payload {
+    LogEntry log = 1;
+    TrafficSample traffic = 2;
+    ConnectionSnapshot connections = 3;
+  }
+}
+message LogEntry {
+  LogLevel level = 1;
+  string message = 2;
+  uint64 time_unix_ms = 3;
+}
+message TrafficSample {
+  uint64 up_bytes_per_second = 1;
+  uint64 down_bytes_per_second = 2;
+  uint64 up_total_bytes = 3;
+  uint64 down_total_bytes = 4;
+}
+message Connection {
+  string id = 1;
+  string network = 2;
+  string source = 3;
+  string destination = 4;
+  string host = 5;
+  string process = 6;
+  repeated string chains = 7;
+  string rule = 8;
+  string rule_payload = 9;
+  uint64 upload_bytes = 10;
+  uint64 download_bytes = 11;
+  uint64 started_at_unix_ms = 12;
+  string rule_entry_id = 13;
+}
+message ConnectionSnapshot { repeated Connection connections = 1; }
+
+message InspectSourceRequest {
+  string yaml = 1;
+  string info_filter = 2;
+}
+message InspectSourceResponse {
+  repeated SourceNode nodes = 1;
+  bool has_rules = 2;
+  uint32 group_count = 3;
+  uint32 rule_count = 4;
+  repeated SourceWarning warnings = 5;
+  optional string routing_json = 6;
+}
+message SourceNode {
+  string name = 1;
+  string type = 2;
+  string region = 3;
+  bool info = 4;
+  bool mesh = 5;
+}
+message SourceWarning {
+  string code = 1;
+  string detail = 2;
+}
+
+message RegisterWarpRequest {
+  string via = 1;
+  WarpProtocol protocol = 2;
+  string device_id = 3;
+  string token = 4;
+}
+message RegisterWarpResponse { WarpAccount account = 1; }
+
+message ListVpnGateRequest {
+  string via = 1;
+}
+message ListVpnGateResponse { repeated VpnGateServer servers = 1; }
+message VpnGateServer {
+  string host_name = 1;
+  string ip = 2;
+  string country = 3;
+  int64 score = 4;
+  uint32 ping_ms = 5;
+  uint64 speed_bps = 6;
+  uint32 sessions = 7;
+  uint64 uptime_ms = 8;
+  string operator = 9;
+  OpenVpnOptions openvpn = 10;
+}
+message OpenVpnOptions {
+  string server = 1;
+  uint32 port = 2;
+  string proto = 3;
+  string cipher = 4;
+  repeated string data_ciphers = 5;
+  string auth = 6;
+  string comp_lzo = 7;
+  string ca = 8;
+  string cert = 9;
+  string key = 10;
+  string tls_auth = 11;
+  string key_direction = 12;
+}
+
+message GetMeshStatusRequest {}
+message GetMeshStatusResponse { repeated MeshStatus networks = 1; }
+enum MeshState {
+  MESH_STATE_UNSPECIFIED = 0;
+  MESH_STATE_STARTING = 1;
+  MESH_STATE_NEEDS_LOGIN = 2;
+  MESH_STATE_WAITING = 3;
+  MESH_STATE_ONLINE = 4;
+  MESH_STATE_FAILED = 5;
+}
+message MeshStatus {
+  string name = 1;
+  string id = 2;
+  string type = 3;
+  MeshState state = 4;
+  string login_url = 5;
+  repeated string addresses = 6;
+  uint32 peer_count = 7;
+  string node_id = 8;
+  string network_name = 9;
+  string error = 10;
+}
+
+message LoginMeshRequest { string name = 1; }
+message LoginMeshResponse { string login_url = 1; }
+
+message MatchRuleRequest {
+  oneof source {
+    string config_yaml = 1;
+    Composition composition = 2;
+  }
+  repeated string overrides = 3;
+  string host = 4;
+  uint32 port = 5;
+  string network = 6;
+}
+message MatchRuleResponse {
+  bool matched = 1;
+  uint32 index = 2;
+  Rule rule = 3;
+  repeated string chain = 4;
+  string resolved_ip = 5;
+}

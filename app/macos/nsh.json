@@ -1,0 +1,67 @@
+{
+  "name": "MSeek for Mac",
+  "id": "org.mseek.mac",
+  "version": "0.1.0",
+  "icon": "../icons/macos.png",
+  "build": 1,
+  "dependencies": {
+    "nsh-bindings": { "path": "../../crates/nsh-bindings", "features": ["apple-manager"] }
+  },
+  "schemes": ["mseek", "clash", "mihomo", "clashmeta"],
+  "fileTypes": [
+    { "name": "MSeek Backup", "extensions": ["owbak"], "mimeTypes": ["application/x-mseek-backup"] },
+    { "name": "YAML", "extensions": ["yaml", "yml"], "mimeTypes": ["application/yaml"] }
+  ],
+  "theme": {
+    "cssVars": {
+      "light": {
+        "destructive-fill": "#E01B24",
+        "exit-land": "#AFC0FA",
+        "field": "#7878801F",
+        "node-dot": "#8E8E93",
+        "background": "#F5F5F7",
+        "card": "#FFFFFF",
+        "muted": "#E8E8ED",
+        "foreground": "#1A1B21",
+        "muted-foreground": "#54545B",
+        "sea": "#EDEFF3",
+        "land": "#D2D6DF",
+        "boundary": "#FFFFFF",
+        "primary": "#365FF5",
+        "primary-foreground": "#FFFFFF",
+        "accent": "#EBEFFE",
+        "accent-foreground": "#2449D8",
+        "ring": "#365FF5",
+        "success": "#007A55",
+        "warning": "#B45309",
+        "destructive": "#C10007",
+        "info": "#0069A8",
+        "border": "#DADCE2"
+      },
+      "dark": {
+        "destructive-fill": "#C01C28",
+        "exit-land": "#24356F",
+        "field": "#7676803D",
+        "node-dot": "#8E8E93",
+        "background": "#0E0F13",
+        "card": "#202128",
+        "muted": "#17181D",
+        "foreground": "#F2F3F5",
+        "muted-foreground": "#C4C6CE",
+        "sea": "#0E0F13",
+        "land": "#25262D",
+        "boundary": "#33343C",
+        "primary": "#365FF5",
+        "primary-foreground": "#FFFFFF",
+        "accent": "#24356F",
+        "accent-foreground": "#51A2FF",
+        "ring": "#51A2FF",
+        "success": "#00D492",
+        "warning": "#FFB86A",
+        "destructive": "#FF6467",
+        "info": "#74D4FF",
+        "border": "#414149"
+      }
+    }
+  }
+}

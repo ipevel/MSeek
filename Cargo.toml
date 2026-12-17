@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "GPL-3.0-only"
+rust-version = "1.97"
+
+[workspace.dependencies]
+product = { path = "crates/product" }
+protocol = { path = "crates/protocol" }
+client = { path = "crates/client", default-features = false }
+store = { path = "crates/store" }
+net = { path = "crates/net" }
+accounts = { path = "crates/accounts" }
+profiles = { path = "crates/profiles" }
+backup = { path = "crates/backup" }
+platform = { path = "crates/platform" }
+i18n = { path = "crates/i18n" }
+app = { path = "crates/app", default-features = false }
+ffi = { path = "crates/ffi", default-features = false }
+nsh-bindings = { path = "crates/nsh-bindings" }
+testkit = { path = "crates/testkit" }
+prost = "0.14"
+prost-build = "0.14"
+async-trait = "0.1"
+rusqlite = "0.41"
+tokio = { version = "1", features = ["sync"] }
+serde = { version="1", features=["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false }
+bytes = "1"
+url = "2"
+uniffi = { version = "0.32", default-features = false }
+thiserror = "2"
+nsh-core = "=0.9.0"

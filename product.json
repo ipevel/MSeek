@@ -1,0 +1,44 @@
+{
+  "displayName": "MSeek",
+  "productId": "mseek",
+  "bundleId": "org.mseek.app",
+  "repository": "ipevel/MSeek",
+  "routingHosts": [
+    {"base":"https://cdn.jsdmirror.com/gh/openweir/subconv@rules","operator":"jsdmirror","hops":2},
+    {"base":"https://fastly.jsdelivr.net/gh/openweir/subconv@rules","operator":"jsdelivr","hops":1},
+    {"base":"https://testingcf.jsdelivr.net/gh/openweir/subconv@rules","operator":"jsdelivr","hops":1},
+    {"base":"https://gcore.jsdelivr.net/gh/openweir/subconv@rules","operator":"jsdelivr","hops":1},
+    {"base":"https://cdn.jsdelivr.net/gh/openweir/subconv@rules","operator":"jsdelivr","hops":1},
+    {"base":"https://raw.githubusercontent.com/openweir/subconv/rules","operator":"github","hops":0}
+  ],
+  "googleDesktopClientId": "",
+  "updateFeedUrl": "https://github.com/ipevel/MSeek/releases/latest/download/latest.json",
+  "urlSchemes": ["mseek", "clash", "mihomo", "clashmeta"],
+  "macos": {
+    "bundleId": "org.mseek.mac",
+    "displayName": "MSeek for Mac"
+  },
+  "windows": {
+    "serviceName": "MSeekService",
+    "uiExecutable": "MSeek.exe",
+    "serviceExecutable": "mseek-service.exe"
+  },
+  "linux": {
+    "installDir": "/opt/mseek",
+    "uiExecutable": "mseek-ui",
+    "serviceExecutable": "mseek-service",
+    "unit": "mseek",
+    "socket": "/run/mseek/control.sock",
+    "stateDir": "/var/lib/mseek",
+    "desktopId": "org.mseek.app",
+    "tunDevice": "mseek0",
+    "routeTable": 7735,
+    "ruleIndex": 7735
+  },
+  "signing": {
+    "appleTeamId": "",
+    "windowsSigner": "",
+    "windowsSignerEku": "",
+    "linuxUpdateKey": ""
+  }
+}

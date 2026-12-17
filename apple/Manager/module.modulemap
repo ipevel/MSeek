@@ -1,0 +1,4 @@
+module MSeekManagerHeader {
+  header "MSeekManager.h"
+  export *
+}

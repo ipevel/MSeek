@@ -1,0 +1,4 @@
+.nsh/
+target/
+fixture/target/
+fixture/Cargo.lock

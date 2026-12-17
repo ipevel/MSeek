@@ -1,0 +1,78 @@
+# The base section of every composed configuration (docs/routing.md §8.6). The core owns
+# it and it changes with releases; users adjust it through the global override. The
+# admission pipeline still applies the host's options, the platform patches and the
+# security items after it (docs/architecture.md §3.2).
+mode: rule
+log-level: info
+# MSeek's port, "SEEK" on a phone keypad (D53); RunOptions.mixed_port replaces it.
+mixed-port: 7735
+unified-delay: true
+tcp-concurrent: true
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+# GEO data: .dat files for GEOSITE and GEOIP, read on demand (memconservative). The
+# host fetches missing data and refreshes it from the MetaCubeX release mirrors.
+geodata-mode: true
+geodata-loader: memconservative
+geo-auto-update: false
+
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  sniff:
+    # HTTP and TLS give the node the name to resolve itself, for apps that resolved it
+    # through poisoned DNS; with the TUN and fake-ip DNS, SniffFor turns that off, as there it
+    # only rewrites flows to bare IPs that borrow a name (REALITY, domain fronting).
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+      override-destination: true
+    QUIC:
+      ports: [443, 8443]
+      # The name only feeds the domain rules. UDP outbounds resolve a name on this machine,
+      # so replacing the address would make every QUIC flow to an address depend on
+      # resolving its server name here, and fail when it does not resolve.
+      override-destination: false
+  skip-domain:
+    - "Mijia Cloud"
+    - "+.push.apple.com"
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "geosite:private"
+    - "+.lan"
+    - "+.local"
+    - "+.localhost"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "time.*.com"
+    - "ntp.*.com"
+    - "+.pool.ntp.org"
+    - "+.stun.*.*"
+    - "+.stun.*.*.*"
+  # Resolves the DoH servers' own names.
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  # Everything else, sent the way the rules send traffic to these servers.
+  respect-rules: true
+  nameserver:
+    - https://dns.cloudflare.com/dns-query
+    - https://dns.google/dns-query
+  # Domestic names go to domestic DoH servers, directly.
+  nameserver-policy:
+    "geosite:cn,private":
+      - https://dns.alidns.com/dns-query
+      - https://doh.pub/dns-query
+  # The proxy servers' own names, resolved directly and apart from everything else.
+  proxy-server-nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query

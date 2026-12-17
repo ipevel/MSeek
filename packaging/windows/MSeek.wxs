@@ -1,0 +1,34 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="MSeek" Manufacturer="MSeek" Version="$(Version)"
+           UpgradeCode="AA48BA62-E7AD-4330-9F67-1DA9265134D3" Scope="perMachine">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer MSeek is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="MSeek">
+        <Directory Id="NshFolder" Name="nsh" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Desktop" Title="MSeek" Level="1">
+      <Component Directory="INSTALLFOLDER" Id="Client" Guid="*">
+        <File Source="payload\MSeek.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="MSeek"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+      <ComponentGroupRef Id="Runtime" />
+      <Component Directory="INSTALLFOLDER" Id="Tunnel" Guid="*">
+        <File Source="payload\mseek-service.exe" KeyPath="yes" />
+        <ServiceInstall Id="InstallTunnel" Name="MSeekService" DisplayName="MSeek"
+                        Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes" />
+        <ServiceControl Id="ControlTunnel" Name="MSeekService" Start="install"
+                        Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+    </Feature>
+  </Package>
+  <Fragment>
+    <ComponentGroup Id="Runtime" Directory="NshFolder">
+      <Files Include="payload\nsh\**" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

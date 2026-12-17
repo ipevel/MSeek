@@ -1,0 +1,4 @@
+module MSeekCore {
+  header "libmseek.h"
+  export *
+}

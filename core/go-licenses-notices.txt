@@ -1,0 +1,16 @@
+# Go modules whose licence go-licenses cannot classify: a short licence notice instead of the licence text,
+# or no licence file at the module root. The licence gate (.github/go-licenses.sh) leaves them to this list:
+# each named file must still state the listed licence, and no other module may share a listed path's prefix.
+# module                                  file that states the licence   SPDX id
+github.com/metacubex/fswatch              LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing                 LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-mux             LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-quic            LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-shadowsocks     LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-shadowsocks2    LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-tun             LICENSE                        GPL-3.0-or-later
+github.com/metacubex/sing-vmess           LICENSE                        GPL-3.0-or-later
+github.com/openweir/cronet-go             LICENSE                        GPL-3.0-or-later
+# Andreas Auernhammer's ChaCha20 (MIT): the module's root and chacha/ carry no licence file; its
+# chachapoly1305/ and poly1305/ carry the MIT text that covers the whole module.
+github.com/metacubex/chacha               chachapoly1305/LICENSE         MIT

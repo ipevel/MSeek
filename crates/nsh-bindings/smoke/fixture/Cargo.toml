@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+nsh-bindings = { path = "../.." }
+testkit = { path = "../../../testkit" }
+app = { path = "../../../app" }
+platform = { path = "../../../platform" }
+accounts = { path = "../../../accounts" }
+net = { path = "../../../net" }
+store = { path = "../../../store" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+nsh-core = "=0.9.0"
+tempfile = "3"
+async-trait = "0.1"

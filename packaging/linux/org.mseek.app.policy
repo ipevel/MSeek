@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>MSeek</vendor>
+  <action id="org.mseek.app.take-over">
+    <description>Take over the MSeek tunnel</description>
+    <message>Administrator authentication is required to stop another user's tunnel.</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/mseek/mseek-service</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">-take-over</annotate>
+  </action>
+  <action id="org.mseek.app.install-update">
+    <description>Update MSeek</description>
+    <message>Administrator authentication is required to install an MSeek update.</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/mseek/mseek-service</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">-install-update</annotate>
+  </action>
+</policyconfig>
