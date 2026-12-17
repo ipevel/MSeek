@@ -186,7 +186,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          count=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets | length')
+          id=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')
+          count=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.assets | length')
           echo "verified $count assets on $tag"
-          test "$count" -ge 15
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          test "$count" -ge 19
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false --silent
