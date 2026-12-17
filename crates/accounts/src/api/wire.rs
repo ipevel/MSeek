@@ -418,10 +418,10 @@ pub(super) fn cboard_subscription(
         return Err(error(BadResponse, "Cboard subscription has no owner"));
     }
     let mut url = item.subscribe_url.unwrap_or_default().trim().to_owned();
-    if url.is_empty() {
-        if let Some(token) = item.token.filter(|token| !token.is_empty()) {
-            url = format!("{origin}/api/v1/client/subscribe?token={token}");
-        }
+    if url.is_empty()
+        && let Some(token) = item.token.filter(|token| !token.is_empty())
+    {
+        url = format!("{origin}/api/v1/client/subscribe?token={token}");
     }
     if url.is_empty() {
         return Err(error(BadResponse, "Cboard subscription has no URL"));
