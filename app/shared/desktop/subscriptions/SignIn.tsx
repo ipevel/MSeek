@@ -1,5 +1,5 @@
 import { cleanup, signal, untracked, View } from "nsh";
-import { Button, Field, IconButton, Label, metrics, os, Page, RadioList, Section, Segmented, TextField } from "../../../ui/Desktop";
+import { Badge, Button, Field, IconButton, Label, metrics, os, Page, RadioList, Section, Segmented, TextField } from "../../../ui/Desktop";
 import { Banner } from "../../../ui/DesktopInputs";
 import { Avatar, ItemRow } from "../../../ui/DesktopItems";
 import type { AccountData, Provider } from "../../fixtures/account";
