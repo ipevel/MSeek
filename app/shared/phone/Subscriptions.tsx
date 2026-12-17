@@ -18,7 +18,7 @@ import { subscriptionStore } from "../state/subscriptions";
 import { bilingual, common, say } from "../strings/feedback";
 import { phoneSubscriptionStrings, subscriptionStrings } from "../strings/subscriptions";
 import { ProviderAccounts, ProviderLogo } from "./Account";
-import { ago, BusinessError } from "../live";
+import { ago, BusinessError, codeOf } from "../live";
 
 const refusal = (failure: unknown, fallback: string) => failure instanceof BusinessError ? failure.message : fallback;
 
@@ -290,7 +290,8 @@ export function AddPage(props: {
       await store.importFromLink(url().trim(), name().trim(), auto(), pool(), parseInt(interval(), 10));
       (props.done ?? props.back)();
     } catch (failure) {
-      error.set(refusal(failure, (failure as Error).message === "forbidden" ? words.forbidden : words.invalid));
+      const code = failure instanceof BusinessError ? codeOf(failure.cause) : (failure as Error).message;
+      error.set(refusal(failure, code === "forbidden" || code === "http_forbidden" ? words.forbidden : words.invalid));
     } finally {
       busy.set(false);
     }

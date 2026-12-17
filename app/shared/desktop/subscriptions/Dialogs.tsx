@@ -5,6 +5,7 @@ import { accountStore } from "../../state/account";
 import { check, GLOBAL, overrideStore } from "../../state/overrides";
 import { subscriptionStore } from "../../state/subscriptions";
 import { bilingual } from "../../strings/feedback";
+import { BusinessError, codeOf } from "../../live";
 import { subscriptionStrings } from "../../strings/subscriptions";
 import { planName, sourceName, type SubscriptionsUi } from "./controller";
 import { s, type Interval } from "./strings";
@@ -49,7 +50,10 @@ function LinkDialog(props: { ui: SubscriptionsUi }) {
       ui.linkDialog.set(null);
       ui.feedback.show({ message: s.saved });
     } catch (failure) {
-      error.set((failure as Error).message === "forbidden" ? s.forbidden : s.invalid);
+      const code = failure instanceof BusinessError ? codeOf(failure.cause) : (failure as Error).message;
+      error.set(code === "forbidden" || code === "http_forbidden" ? s.forbidden
+        : code === "invalid" || code === "invalid_url" ? s.invalid
+        : failure instanceof BusinessError ? failure.message : s.invalid);
     } finally { busy.set(false); }
   }
   return <FormDialog id="link-dialog" title={s.linkTitle} open={!!ui.linkDialog()} onClose={() => ui.linkDialog.set(null)} cancel={s.cancel} busy={busy()}

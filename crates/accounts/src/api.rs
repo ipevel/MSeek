@@ -3,7 +3,8 @@ use ProviderCode::*;
 use net::{HeaderMap, Policy, Redirects, Request, Response};
 use reqwest::{Method, header};
 use std::{
-    sync::Arc,
+    collections::HashMap,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use wire::Body;
@@ -16,11 +17,18 @@ const MAX_JSON: usize = 1 << 20;
 const MAX_CONFIG: usize = protocol::frame::MAX_REQUEST - MAX_JSON;
 const SUBSCRIPTIONS: &str = "/api/v1/app/billing/subscriptions";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PanelKind {
+    Mseek,
+    Cboard,
+}
+
 pub struct HttpProviderApi {
     client: net::HttpClient,
     platform: product::ClientPlatform,
     locale: Arc<dyn Fn() -> String + Send + Sync>,
     now: fn() -> f64,
+    kinds: Mutex<HashMap<String, PanelKind>>,
 }
 
 #[derive(Clone, Copy)]
@@ -190,7 +198,196 @@ impl HttpProviderApi {
                     .unwrap_or_default()
                     .as_secs_f64()
             },
+            kinds: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn kind(&self, origin: &Origin) -> Option<PanelKind> {
+        self.kinds
+            .lock()
+            .ok()
+            .and_then(|kinds| kinds.get(origin.as_str()).copied())
+    }
+
+    fn remember(&self, origin: &Origin, kind: PanelKind) {
+        if let Ok(mut kinds) = self.kinds.lock() {
+            kinds.insert(origin.as_str().to_owned(), kind);
+        }
+    }
+
+    fn is_cboard(&self, origin: &Origin, token: Option<&Secret>) -> bool {
+        if let Some(kind) = self.kind(origin) {
+            return kind == PanelKind::Cboard;
+        }
+        let Some(token) = token else { return false };
+        let text = token.expose();
+        let is_jwt = text.len() > 20
+            && text.split('.').count() == 3
+            && text.split('.').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            });
+        if is_jwt {
+            self.remember(origin, PanelKind::Cboard);
+        }
+        is_jwt
+    }
+
+    async fn send_cboard(
+        &self,
+        origin: &Origin,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        body: Option<serde_json::Value>,
+        login: bool,
+    ) -> Result<Response, ProviderError> {
+        let url = origin.page(path);
+        let language = (self.locale)();
+        let language = match language.as_str() {
+            "en" | "en-US" => "en-US",
+            _ => "zh-CN",
+        };
+        let mut headers = vec![
+            (header::ACCEPT_LANGUAGE, language.to_owned()),
+            (header::ACCEPT, "application/json".into()),
+        ];
+        let mut scrub = vec![url.to_string(), url.path().to_owned()];
+        if let Some(token) = token {
+            if !valid_token(token.expose()) {
+                return Err(error(SignInRequired, "malformed stored token"));
+            }
+            headers.push((header::AUTHORIZATION, token.expose().to_owned()));
+            scrub.push(token.expose().to_owned());
+        }
+        let mut request = Request::new(method, url);
+        if let Some(body) = body {
+            headers.push((header::CONTENT_TYPE, "application/json".into()));
+            headers.push((header::ORIGIN, origin.as_str().to_owned()));
+            *request.body_mut() = Some(
+                serde_json::to_vec(&body)
+                    .map_err(|_| error(BadResponse, "invalid request body"))?
+                    .into(),
+            );
+        }
+        let policy = Policy {
+            user_agent: product::api_user_agent(self.platform),
+            max_body: MAX_JSON,
+            timeout: Duration::from_secs(30),
+            redirects: Redirects::Never,
+            headers,
+            scrub,
+        };
+        let reply = self
+            .client
+            .send(request, &policy)
+            .await
+            .map_err(|failure| error(Unreachable, failure.code()))?;
+        if reply.truncated {
+            return Err(error(BadResponse, "answer exceeds size limit"));
+        }
+        if reply.status == 200 {
+            return Ok(reply);
+        }
+        let status = reply.status;
+        let message = wire::cboard_message(&reply);
+        let mut detail = format!("HTTP {status}");
+        if !message.is_empty() {
+            detail.push_str(&format!(": {message}"));
+        }
+        if status == 429 {
+            return Err(ProviderError {
+                code: RateLimited,
+                message: detail,
+                retry_after: retry_after(&reply.headers, (self.now)()),
+            });
+        }
+        if login {
+            let code = if status == 403 {
+                AccountDisabled
+            } else {
+                SignInFailed
+            };
+            return Err(error(
+                code,
+                if status == 403 {
+                    detail
+                } else {
+                    format!("HTTP {status}")
+                },
+            ));
+        }
+        let code = if matches!(status, 401 | 403) {
+            SignInRequired
+        } else {
+            BadResponse
+        };
+        Err(error(code, detail))
+    }
+
+    async fn cboard_site(&self, origin: &Origin) -> Result<Site, ProviderError> {
+        let reply = self
+            .send_cboard(
+                origin,
+                Method::GET,
+                "/api/v1/guest/comm/config",
+                None,
+                None,
+                false,
+            )
+            .await
+            .map_err(|failure| {
+                if matches!(failure.code, BadResponse | SignInRequired) {
+                    error(NotMseek, "not a Cboard panel")
+                } else {
+                    failure
+                }
+            })?;
+        let config =
+            wire::cboard_config(&reply).map_err(|_| error(NotMseek, "not a Cboard panel"))?;
+        let host = Url::parse(origin.as_str())
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        Ok(config.site(&host))
+    }
+
+    async fn cboard_account(
+        &self,
+        origin: &Origin,
+        token: &Secret,
+    ) -> Result<Account, ProviderError> {
+        let reply = self
+            .send_cboard(
+                origin,
+                Method::GET,
+                "/api/v1/user/info",
+                Some(token),
+                None,
+                false,
+            )
+            .await?;
+        wire::cboard_user(&reply)
+    }
+
+    async fn cboard_subscribe(
+        &self,
+        origin: &Origin,
+        token: &Secret,
+    ) -> Result<RemoteSubscription, ProviderError> {
+        let reply = self
+            .send_cboard(
+                origin,
+                Method::GET,
+                "/api/v1/user/getSubscribe",
+                Some(token),
+                None,
+                false,
+            )
+            .await?;
+        wire::cboard_subscription(&reply, (self.now)(), origin.as_str())
     }
 
     async fn send(
@@ -356,13 +553,42 @@ fn check_id(id: i64) -> Result<(), ProviderError> {
 #[async_trait::async_trait]
 impl ProviderApi for HttpProviderApi {
     async fn site(&self, origin: &Origin) -> Result<Site, ProviderError> {
-        let reply = self
+        if self.kind(origin) == Some(PanelKind::Cboard) {
+            return self.cboard_site(origin).await;
+        }
+        let mseek = match self
             .send(origin.page("/api/v1/app/site"), Endpoint::Site, None)
-            .await?;
-        wire::read::<wire::Panel>(&reply, NotMseek)?.site()
+            .await
+        {
+            Ok(reply) => match wire::read::<wire::Panel>(&reply, NotMseek).and_then(|p| p.site()) {
+                Ok(site) => {
+                    self.remember(origin, PanelKind::Mseek);
+                    return Ok(site);
+                }
+                Err(failure) => failure,
+            },
+            Err(failure) => failure,
+        };
+        if mseek.code != NotMseek {
+            return Err(mseek);
+        }
+        match self.cboard_site(origin).await {
+            Ok(site) => {
+                self.remember(origin, PanelKind::Cboard);
+                Ok(site)
+            }
+            Err(failure) if failure.code == NotMseek => Err(mseek),
+            Err(failure) => Err(failure),
+        }
     }
 
     async fn sign_in_options(&self, origin: &Origin) -> Result<SignInOptions, ProviderError> {
+        if self.kind(origin) == Some(PanelKind::Cboard) {
+            return Ok(SignInOptions {
+                methods: vec!["email_password".into()],
+                ..SignInOptions::default()
+            });
+        }
         let providers = self
             .send(
                 origin.page("/api/v1/app/auth-settings/providers"),
@@ -388,6 +614,32 @@ impl ProviderApi for HttpProviderApi {
         identifier: &str,
         password: &str,
     ) -> Result<SignInOutcome, ProviderError> {
+        if self.kind(origin) == Some(PanelKind::Cboard) {
+            let reply = self
+                .send_cboard(
+                    origin,
+                    Method::POST,
+                    "/api/v1/passport/auth/login",
+                    None,
+                    Some(serde_json::json!({
+                        "email": identifier.trim(),
+                        "password": password,
+                    })),
+                    true,
+                )
+                .await?;
+            let login = wire::cboard_login(&reply)?;
+            if !valid_token(&login.auth_data) {
+                return Err(error(BadResponse, "invalid session token"));
+            }
+            let token = Secret::new(login.auth_data);
+            let account = self.cboard_account(origin, &token).await?;
+            return Ok(SignInOutcome::Session(Session {
+                origin: origin.clone(),
+                token,
+                account,
+            }));
+        }
         let identifier = identifier.trim();
         let (path, body) = if identifier.contains('@') {
             (
@@ -413,6 +665,12 @@ impl ProviderApi for HttpProviderApi {
     }
 
     async fn send_email_code(&self, origin: &Origin, email: &str) -> Result<(), ProviderError> {
+        if self.kind(origin) == Some(PanelKind::Cboard) {
+            return Err(error(
+                SignInUnsupported,
+                "Cboard supports password sign-in only",
+            ));
+        }
         self.send(
             origin.page("/api/auth/email-otp/send-verification-otp"),
             Endpoint::Auth(SignInFailed),
@@ -431,6 +689,12 @@ impl ProviderApi for HttpProviderApi {
         email: &str,
         code: &str,
     ) -> Result<SignInOutcome, ProviderError> {
+        if self.kind(origin) == Some(PanelKind::Cboard) {
+            return Err(error(
+                SignInUnsupported,
+                "Cboard supports password sign-in only",
+            ));
+        }
         let email = email.trim();
         let reply = self
             .send(
@@ -450,6 +714,12 @@ impl ProviderApi for HttpProviderApi {
         challenge: &TwoFactorChallenge,
         code: &str,
     ) -> Result<Session, ProviderError> {
+        if self.kind(&challenge.origin) == Some(PanelKind::Cboard) {
+            return Err(error(
+                TwoFactorExpired,
+                "cboard has no two-factor challenge",
+            ));
+        }
         if challenge.cookies.is_empty()
             || !challenge.expires_at.is_finite()
             || (self.now)() >= challenge.expires_at
@@ -472,6 +742,9 @@ impl ProviderApi for HttpProviderApi {
     }
 
     async fn account(&self, origin: &Origin, token: &Secret) -> Result<Account, ProviderError> {
+        if self.is_cboard(origin, Some(token)) {
+            return self.cboard_account(origin, token).await;
+        }
         let reply = self
             .send(
                 origin.page("/api/v1/app/me"),
@@ -483,6 +756,9 @@ impl ProviderApi for HttpProviderApi {
     }
 
     async fn sign_out(&self, origin: &Origin, token: &Secret) -> Result<(), ProviderError> {
+        if self.is_cboard(origin, Some(token)) {
+            return Ok(());
+        }
         self.send(
             origin.page("/api/auth/sign-out"),
             Endpoint::SignOut(token),
@@ -497,6 +773,9 @@ impl ProviderApi for HttpProviderApi {
         origin: &Origin,
         token: &Secret,
     ) -> Result<Vec<RemoteSubscription>, ProviderError> {
+        if self.is_cboard(origin, Some(token)) {
+            return Ok(vec![self.cboard_subscribe(origin, token).await?]);
+        }
         let reply = self
             .send(origin.page(SUBSCRIPTIONS), Endpoint::Account(token), None)
             .await?;
@@ -510,6 +789,13 @@ impl ProviderApi for HttpProviderApi {
         id: i64,
     ) -> Result<RemoteSubscription, ProviderError> {
         check_id(id)?;
+        if self.is_cboard(origin, Some(token)) {
+            let item = self.cboard_subscribe(origin, token).await?;
+            if item.id != id {
+                return Err(error(SubscriptionMissing, "different subscription id"));
+            }
+            return Ok(item);
+        }
         let reply = self
             .send(
                 origin.page(&format!("{SUBSCRIPTIONS}/{id}")),
@@ -531,6 +817,16 @@ impl ProviderApi for HttpProviderApi {
         id: i64,
     ) -> Result<Response, ProviderError> {
         check_id(id)?;
+        if self.is_cboard(origin, Some(token)) {
+            let item = self.cboard_subscribe(origin, token).await?;
+            if item.id != id {
+                return Err(error(SubscriptionMissing, "different subscription id"));
+            }
+            let url = item
+                .url
+                .ok_or_else(|| error(LinkUnavailable, "cboard subscription has no URL"))?;
+            return self.link(&url).await;
+        }
         self.send(
             origin.page(&format!("/api/v1/app/proxy/subscriptions/{id}/config")),
             Endpoint::Config(token),

@@ -206,6 +206,7 @@ async fn url_fetcher_selects_usage_without_merging_headers() {
 #[tokio::test]
 async fn url_fetcher_failures() {
     for (status, expected) in [
+        (403, ProfileCode::HttpForbidden),
         (404, ProfileCode::HttpError),
         (200, ProfileCode::TooLarge),
         (206, ProfileCode::DownloadFailed),

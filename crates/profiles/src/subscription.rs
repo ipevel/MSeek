@@ -111,6 +111,7 @@ impl UrlFetcher {
                     ));
                 }
                 200..=299 => return Ok(response),
+                403 => return Err(error(ProfileCode::HttpForbidden, "HTTP 403")),
                 status => return Err(error(ProfileCode::HttpError, format!("HTTP {status}"))),
             }
         }

@@ -263,3 +263,211 @@ pub(super) fn subscriptions(reply: &Response) -> Result<Vec<RemoteSubscription>,
     }
     Ok(records)
 }
+
+fn cboard_value(reply: &Response) -> Result<Value, ProviderError> {
+    if reply.body.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(error(BadResponse, "expected a Cboard JSON object"));
+    }
+    serde_json::from_slice(&reply.body).map_err(|_| error(BadResponse, "invalid Cboard JSON"))
+}
+
+fn cboard_data(reply: &Response, code: ProviderCode) -> Result<Value, ProviderError> {
+    let mut value = cboard_value(reply)?;
+    match value.get_mut("data") {
+        Some(Value::Null) | None => Err(error(code, "Cboard response has no data")),
+        Some(data) => Ok(data.take()),
+    }
+}
+
+pub(super) fn cboard_message(reply: &Response) -> String {
+    serde_json::from_slice::<Value>(&reply.body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+pub(super) struct CboardConfig {
+    app_name: Option<String>,
+    app_description: Option<String>,
+}
+
+impl CboardConfig {
+    pub(super) fn site(self, host: &str) -> Site {
+        let name = self
+            .app_name
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| host.to_owned());
+        Site {
+            name,
+            currency: Currency {
+                code: "CNY".into(),
+                symbol: "¥".into(),
+                digits: 2,
+            },
+            description: self.app_description.unwrap_or_default(),
+            default_locale: "zh-CN".into(),
+        }
+    }
+}
+
+pub(super) fn cboard_config(reply: &Response) -> Result<CboardConfig, ProviderError> {
+    let data = cboard_data(reply, NotMseek)?;
+    let Some(object) = data.as_object() else {
+        return Err(error(NotMseek, "Cboard config is not an object"));
+    };
+    if !["app_name", "app_url", "is_email_verify", "captcha_type"]
+        .iter()
+        .any(|key| object.contains_key(*key))
+    {
+        return Err(error(NotMseek, "not a Cboard panel"));
+    }
+    serde_json::from_value(data).map_err(|_| error(NotMseek, "invalid Cboard config"))
+}
+
+#[derive(Deserialize)]
+pub(super) struct CboardLogin {
+    pub(super) auth_data: String,
+}
+
+pub(super) fn cboard_login(reply: &Response) -> Result<CboardLogin, ProviderError> {
+    let data = cboard_data(reply, SignInFailed)?;
+    serde_json::from_value(data).map_err(|_| error(SignInFailed, "invalid Cboard login reply"))
+}
+
+pub(super) fn cboard_user(reply: &Response) -> Result<Account, ProviderError> {
+    #[derive(Deserialize)]
+    struct User {
+        #[serde(default)]
+        email: Option<String>,
+        #[serde(default)]
+        uuid: Option<String>,
+    }
+    let data = cboard_data(reply, SignInRequired)?;
+    let user: User =
+        serde_json::from_value(data).map_err(|_| error(BadResponse, "invalid Cboard user"))?;
+    let email = user.email.unwrap_or_default().trim().to_owned();
+    let id = if email.is_empty() {
+        user.uuid.unwrap_or_default().trim().to_owned()
+    } else {
+        email.clone()
+    };
+    if id.is_empty() {
+        return Err(error(BadResponse, "Cboard user has no identity"));
+    }
+    Ok(Account {
+        id,
+        email,
+        name: String::new(),
+        username: String::new(),
+    })
+}
+
+#[derive(Deserialize, Default)]
+struct CboardPlan {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    speed_limit: Option<u64>,
+    #[serde(default)]
+    device_limit: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct CboardSubscribe {
+    #[serde(default)]
+    plan_id: Option<i64>,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    expired_at: Option<f64>,
+    #[serde(default)]
+    u: Option<u64>,
+    #[serde(default)]
+    d: Option<u64>,
+    #[serde(default)]
+    transfer_enable: Option<u64>,
+    #[serde(default)]
+    device_limit: Option<u64>,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    plan: Option<CboardPlan>,
+    #[serde(default)]
+    subscribe_url: Option<String>,
+    #[serde(default)]
+    alive_ip: Option<u64>,
+}
+
+pub(super) fn cboard_subscription(
+    reply: &Response,
+    now: f64,
+    origin: &str,
+) -> Result<RemoteSubscription, ProviderError> {
+    let data = cboard_data(reply, BadResponse)?;
+    let item: CboardSubscribe = serde_json::from_value(data)
+        .map_err(|_| error(BadResponse, "invalid Cboard subscription"))?;
+    let email = item.email.unwrap_or_default().trim().to_owned();
+    if email.is_empty() {
+        return Err(error(BadResponse, "Cboard subscription has no owner"));
+    }
+    let mut url = item.subscribe_url.unwrap_or_default().trim().to_owned();
+    if url.is_empty() {
+        if let Some(token) = item.token.filter(|token| !token.is_empty()) {
+            url = format!("{origin}/api/v1/client/subscribe?token={token}");
+        }
+    }
+    if url.is_empty() {
+        return Err(error(BadResponse, "Cboard subscription has no URL"));
+    }
+    let plan_id = item.plan_id.unwrap_or(0).max(0);
+    let plan = item.plan.unwrap_or_default();
+    let upload = item.u.unwrap_or(0);
+    let download = item.d.unwrap_or(0);
+    let total = item.transfer_enable.filter(|total| *total > 0);
+    let expire = item.expired_at.filter(|time| *time > 0.0);
+    let expired = expire.is_some_and(|time| time <= now);
+    let used = upload.saturating_add(download);
+    let exhausted = total.is_some_and(|total| used >= total);
+    let usable = !expired && !exhausted && total.is_some();
+    Ok(RemoteSubscription {
+        id: if plan_id > 0 { plan_id } else { 1 },
+        plan_id: if plan_id > 0 {
+            plan_id.to_string()
+        } else {
+            String::new()
+        },
+        status: if expired {
+            "expired".into()
+        } else {
+            "active".into()
+        },
+        usable,
+        plan_name: plan.name.unwrap_or_default(),
+        user_id: email,
+        trial: false,
+        start_at: 0.0,
+        expire_at: expire,
+        period_start: 0.0,
+        traffic_limit: None,
+        extra_bytes: 0,
+        upload,
+        download,
+        total,
+        speed_limit: plan.speed_limit.unwrap_or(0),
+        device_limit: item.device_limit.or(plan.device_limit).unwrap_or(0),
+        online_devices: item.alive_ip.unwrap_or(0),
+        reset_mode: "purchase_day".into(),
+        access: "link".into(),
+        created_at: 0.0,
+        updated_at: 0.0,
+        url: Some(Secret::new(url)),
+        urls: Vec::new(),
+    })
+}

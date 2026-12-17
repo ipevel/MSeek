@@ -75,6 +75,7 @@ profile_codes! {
     NoProfileSource => "no_profile_source",
     DownloadFailed => "download_failed",
     HttpError => "http_error",
+    HttpForbidden => "http_forbidden",
     TooLarge => "too_large",
     NotText => "not_text",
     EmptyConfig => "empty_config",

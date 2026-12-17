@@ -6,6 +6,7 @@ import { SearchField } from "../../../ui/DesktopSearch";
 import type { AccountData, Provider } from "../../fixtures/account";
 import { useProfile } from "../../home/profiles";
 import { accountStore, usable } from "../../state/account";
+import { BusinessError } from "../../live";
 import { accountStrings, phoneAccountStrings } from "../../strings/account";
 import { bilingual } from "../../strings/feedback";
 import { planKey, planName, type SubscriptionsUi } from "./controller";
@@ -88,7 +89,7 @@ export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
     if (!address().trim()) { addressError.set(w.invalid); return; }
     checking.set(true);
     try { start(await accountStore.verifyProvider(address())); }
-    catch (failure) { addressError.set((failure as Error).message === "added" ? w.added : w.invalid); }
+    catch (failure) { addressError.set((failure as Error).message === "added" ? w.added : failure instanceof BusinessError ? failure.message : w.invalid); }
     finally { checking.set(false); }
   }
   if (untracked(() => address())) { step.set("manual"); void verify(); void load(); } else void load();

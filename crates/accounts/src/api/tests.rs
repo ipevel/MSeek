@@ -200,9 +200,14 @@ async fn accept_language_follows_the_ui_language() {
 async fn an_address_that_is_no_panel() {
     let (base, _) = script([
         refusal(404, "NOT_FOUND"),
+        refusal(404, "NOT_FOUND"),
+        "<html>".into_response(),
         "<html>".into_response(),
         r#"{"name":"Blog"}"#.into_response(),
+        r#"{"data":{"foo":"bar"}}"#.into_response(),
         "[1,2,3]".into_response(),
+        "[1,2,3]".into_response(),
+        refusal(401, "UNAUTHORIZED"),
         refusal(401, "UNAUTHORIZED"),
         refusal(503, "NOT_INSTALLED"),
     ])
@@ -979,6 +984,7 @@ async fn answers_over_the_json_limit() {
     let (base, _) = script([
         format!("{{\"id\":\"user-1\"}}{padding}").into_response(),
         format!("{PANEL}{padding}").into_response(),
+        refusal(404, "NOT_FOUND"),
         format!("{PANEL}{}", &padding[PANEL.len()..]).into_response(),
     ])
     .await;
@@ -1052,4 +1058,113 @@ async fn errors_never_hold_a_secret() {
             }
         }
     }
+}
+
+const CBOARD_CONFIG: &str = r#"{"status":"success","data":{"app_name":"C-Box","app_description":"拼车","is_email_verify":0,"captcha_type":"turnstile"}}"#;
+const CBOARD_JWT: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpZCI6MX0.c2lnbmF0dXJl";
+
+#[tokio::test]
+async fn cboard_sign_in_and_subscription() {
+    let login =
+        json!({"status":"success","data":{"token":"subtoken","is_admin":0,"auth_data":CBOARD_JWT}})
+            .to_string();
+    let user = json!({"status":"success","data":{"email":EMAIL,"uuid":"u-1"}}).to_string();
+    let sub = json!({"status":"success","data":{
+        "plan_id":7,"token":"subtoken","expired_at":1900000000,"u":100,"d":200,
+        "transfer_enable":1000,"device_limit":3,"email":EMAIL,"alive_ip":2,
+        "plan":{"name":"Pro","speed_limit":100,"device_limit":5},
+        "subscribe_url":"https://panel.example/sub?token=tok"
+    }})
+    .to_string();
+    let (base, mut requests) = script([
+        refusal(404, "ROUTE_NOT_FOUND"),
+        CBOARD_CONFIG.into_response(),
+        login.into_response(),
+        user.into_response(),
+        sub.into_response(),
+    ])
+    .await;
+    let api = client();
+    let site = api.site(&base).await.unwrap();
+    assert_eq!(site.name, "C-Box");
+    assert_eq!(site.description, "拼车");
+    let options = api.sign_in_options(&base).await.unwrap();
+    assert_eq!(options.methods, ["email_password"]);
+    let SignInOutcome::Session(session) =
+        api.sign_in_password(&base, EMAIL, PASSWORD).await.unwrap()
+    else {
+        panic!("expected session")
+    };
+    assert_eq!(session.token.expose(), CBOARD_JWT);
+    assert_eq!(session.user_id(), EMAIL);
+    let subs = api.subscriptions(&base, &session.token).await.unwrap();
+    assert_eq!(subs.len(), 1);
+    assert_eq!(subs[0].id, 7);
+    assert_eq!(subs[0].plan_name, "Pro");
+    assert_eq!(subs[0].usage().total, 1000);
+    assert_eq!(subs[0].upload, 100);
+    assert_eq!(subs[0].download, 200);
+    assert_eq!(subs[0].device_limit, 3);
+    assert_eq!(subs[0].access, "link");
+    assert_eq!(
+        subs[0].url.as_ref().unwrap().expose(),
+        "https://panel.example/sub?token=tok"
+    );
+    let requests: Vec<_> = std::iter::from_fn(|| requests.try_recv().ok()).collect();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[0].0.uri.path(), "/api/v1/app/site");
+    assert_eq!(requests[1].0.uri.path(), "/api/v1/guest/comm/config");
+    assert_eq!(requests[2].0.uri.path(), "/api/v1/passport/auth/login");
+    assert_eq!(requests[3].0.uri.path(), "/api/v1/user/info");
+    assert_eq!(requests[3].0.headers["authorization"], CBOARD_JWT);
+    assert_eq!(requests[4].0.uri.path(), "/api/v1/user/getSubscribe");
+    assert_eq!(requests[4].0.headers["authorization"], CBOARD_JWT);
+    assert!(
+        !requests[4].0.headers["authorization"]
+            .to_str()
+            .unwrap()
+            .starts_with("Bearer ")
+    );
+    assert_eq!(
+        failure(api.send_email_code(&base, EMAIL).await).code,
+        SignInUnsupported
+    );
+}
+
+#[tokio::test]
+async fn cboard_login_refusals() {
+    let (base, _) = script([
+        refusal(404, "ROUTE_NOT_FOUND"),
+        CBOARD_CONFIG.into_response(),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"message":"Incorrect email or password"}).to_string(),
+        )
+            .into_response(),
+        (
+            StatusCode::FORBIDDEN,
+            json!({"message":"账号不可用"}).to_string(),
+        )
+            .into_response(),
+    ])
+    .await;
+    let api = client();
+    api.site(&base).await.unwrap();
+    let wrong = failure(api.sign_in_password(&base, EMAIL, "wrong-password").await);
+    assert_eq!(wrong.code, SignInFailed);
+    assert!(!wrong.message.contains("wrong-password"));
+    let banned = failure(api.sign_in_password(&base, EMAIL, PASSWORD).await);
+    assert_eq!(banned.code, AccountDisabled);
+}
+
+#[tokio::test]
+async fn cboard_token_is_recognized_without_probe() {
+    let user = json!({"status":"success","data":{"email":EMAIL,"uuid":"u-1"}}).to_string();
+    let (base, mut requests) = script([user.into_response()]).await;
+    let account = client().account(&base, &secret(CBOARD_JWT)).await.unwrap();
+    assert_eq!(account.id, EMAIL);
+    let requests: Vec<_> = std::iter::from_fn(|| requests.try_recv().ok()).collect();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].0.uri.path(), "/api/v1/user/info");
+    assert_eq!(requests[0].0.headers["authorization"], CBOARD_JWT);
 }
