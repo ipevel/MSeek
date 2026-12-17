@@ -3,7 +3,7 @@ import { computed, openUrl, signal } from "nsh";
 import type * as Api from "../api/types";
 import { entitlements, exampleAccount, providers, type AccountData, type Entitlement, type Provider } from "../fixtures/account";
 import { business, call, watched } from "../live";
-import { knowLogos, logoOf, logosForAccounts } from "./logos";
+import { logoOf } from "./logos";
 import { profileView } from "./subscriptions";
 
 const GB = 1024 ** 3;
@@ -55,7 +55,6 @@ export function createAccounts(initial: AccountData[] = samples ? [exampleAccoun
   const localNames = signal(new Map<string, Map<number, string>>());
   const liveAccounts = computed(() => view().rows.map(row => accountOf(row, localNames().get(row.id) ?? new Map(), profileView().rows, updatingPlans(), failedPlans())));
   const accounts = Object.assign(() => business() ? liveAccounts() : sampleAccounts(), { update: sampleAccounts.update });
-  logosForAccounts(() => view().rows.map(row => hostOf(row.origin)));
   const idOf = (host: string) => view().rows.find(row => hostOf(row.origin) === host)?.id ?? "";
   let flow: Api.SignInFlow | null = null;
   let probed = "";
@@ -89,21 +88,6 @@ export function createAccounts(initial: AccountData[] = samples ? [exampleAccoun
   let challenge: AccountData | undefined;
   let recipient = "";
   let expires = 0;
-
-  async function listProviders() {
-    const api = business();
-    if (api) {
-      const list = await call(() => api.Accounts.directory());
-      knowLogos(list);
-      return list.map(item => providerOf(item.name, hostOf(item.origin)));
-    }
-    await wait();
-    if (failDirectory) {
-      failDirectory = false;
-      throw new Error("failed");
-    }
-    return providers;
-  }
 
   async function verifyProvider(address: string) {
     const api = business();
@@ -284,7 +268,7 @@ export function createAccounts(initial: AccountData[] = samples ? [exampleAccoun
     accounts.update(items => items.filter(account => account.provider.host !== host));
   }
 
-  return { listAccounts: () => accounts(), listProviders, verifyProvider, sendCode, signIn, verifyFactor, choose, sync, refresh, updatePlan, configurePlan, openProvider, signOut, editSource,
+  return { listAccounts: () => accounts(), verifyProvider, sendCode, signIn, verifyFactor, choose, sync, refresh, updatePlan, configurePlan, openProvider, signOut, editSource,
     remainingAttempts, cancelChallenge: () => { challenge = undefined; recipient = ""; remainingAttempts.set(null); flow?.dispose(); flow = null; probed = ""; } };
 }
 

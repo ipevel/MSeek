@@ -369,40 +369,36 @@ pub(super) fn cboard_user(reply: &Response) -> Result<Account, ProviderError> {
     })
 }
 
-#[derive(Deserialize, Default)]
-struct CboardPlan {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    speed_limit: Option<u64>,
-    #[serde(default)]
-    device_limit: Option<u64>,
+fn cboard_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.trim().to_owned(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
 }
 
-#[derive(Deserialize)]
-struct CboardSubscribe {
-    #[serde(default)]
-    plan_id: Option<i64>,
-    #[serde(default)]
-    token: Option<String>,
-    #[serde(default)]
-    expired_at: Option<f64>,
-    #[serde(default)]
-    u: Option<u64>,
-    #[serde(default)]
-    d: Option<u64>,
-    #[serde(default)]
-    transfer_enable: Option<u64>,
-    #[serde(default)]
-    device_limit: Option<u64>,
-    #[serde(default)]
-    email: Option<String>,
-    #[serde(default)]
-    plan: Option<CboardPlan>,
-    #[serde(default)]
-    subscribe_url: Option<String>,
-    #[serde(default)]
-    alive_ip: Option<u64>,
+fn cboard_i64(value: Option<&Value>) -> Option<i64> {
+    match value {
+        Some(Value::Number(number)) => number.as_i64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn cboard_u64(value: Option<&Value>) -> Option<u64> {
+    match value {
+        Some(Value::Number(number)) => number.as_u64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn cboard_f64(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        _ => None,
+    }
 }
 
 pub(super) fn cboard_subscription(
@@ -411,31 +407,48 @@ pub(super) fn cboard_subscription(
     origin: &str,
 ) -> Result<RemoteSubscription, ProviderError> {
     let data = cboard_data(reply, BadResponse)?;
-    let item: CboardSubscribe = serde_json::from_value(data)
-        .map_err(|_| error(BadResponse, "invalid Cboard subscription"))?;
-    let email = item.email.unwrap_or_default().trim().to_owned();
+    let Some(item) = data.as_object() else {
+        return Err(error(BadResponse, "invalid Cboard subscription"));
+    };
+    let email = cboard_text(item.get("email"));
     if email.is_empty() {
         return Err(error(BadResponse, "Cboard subscription has no owner"));
     }
-    let mut url = item.subscribe_url.unwrap_or_default().trim().to_owned();
-    if url.is_empty()
-        && let Some(token) = item.token.filter(|token| !token.is_empty())
-    {
-        url = format!("{origin}/api/v1/client/subscribe?token={token}");
+    let mut url = cboard_text(item.get("subscribe_url"));
+    if url.is_empty() {
+        let token = cboard_text(item.get("token"));
+        if !token.is_empty() {
+            url = format!("{origin}/api/v1/client/subscribe?token={token}");
+        }
     }
     if url.is_empty() {
         return Err(error(BadResponse, "Cboard subscription has no URL"));
     }
-    let plan_id = item.plan_id.unwrap_or(0).max(0);
-    let plan = item.plan.unwrap_or_default();
-    let upload = item.u.unwrap_or(0);
-    let download = item.d.unwrap_or(0);
-    let total = item.transfer_enable.filter(|total| *total > 0);
-    let expire = item.expired_at.filter(|time| *time > 0.0);
+    let plan = item.get("plan").and_then(Value::as_object);
+    let plan_id = cboard_i64(item.get("plan_id")).unwrap_or(0).max(0);
+    let upload = cboard_u64(item.get("u")).unwrap_or(0);
+    let download = cboard_u64(item.get("d")).unwrap_or(0);
+    let total = cboard_u64(item.get("transfer_enable")).filter(|total| *total > 0);
+    let expire = cboard_f64(item.get("expired_at")).filter(|time| *time > 0.0);
     let expired = expire.is_some_and(|time| time <= now);
     let used = upload.saturating_add(download);
     let exhausted = total.is_some_and(|total| used >= total);
     let usable = !expired && !exhausted && total.is_some();
+    let plan_name = plan
+        .and_then(|plan| plan.get("name"))
+        .map(|value| cboard_text(Some(value)))
+        .unwrap_or_default();
+    let speed_limit = plan
+        .and_then(|plan| plan.get("speed_limit"))
+        .and_then(|value| cboard_u64(Some(value)))
+        .unwrap_or(0);
+    let device_limit = cboard_u64(item.get("device_limit"))
+        .or_else(|| {
+            plan.and_then(|plan| plan.get("device_limit"))
+                .and_then(|value| cboard_u64(Some(value)))
+        })
+        .unwrap_or(0);
+    let online_devices = cboard_u64(item.get("alive_ip")).unwrap_or(0);
     Ok(RemoteSubscription {
         id: if plan_id > 0 { plan_id } else { 1 },
         plan_id: if plan_id > 0 {
@@ -449,7 +462,7 @@ pub(super) fn cboard_subscription(
             "active".into()
         },
         usable,
-        plan_name: plan.name.unwrap_or_default(),
+        plan_name,
         user_id: email,
         trial: false,
         start_at: 0.0,
@@ -460,9 +473,9 @@ pub(super) fn cboard_subscription(
         upload,
         download,
         total,
-        speed_limit: plan.speed_limit.unwrap_or(0),
-        device_limit: item.device_limit.or(plan.device_limit).unwrap_or(0),
-        online_devices: item.alive_ip.unwrap_or(0),
+        speed_limit,
+        device_limit,
+        online_devices,
         reset_mode: "purchase_day".into(),
         access: "link".into(),
         created_at: 0.0,

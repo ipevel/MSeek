@@ -342,8 +342,8 @@ export function subscriptionsTests(platform: Platform) {
     await app.waitFor("id:subscriptions-empty");
     await app.press("id:empty-sign-in");
     await app.waitFor("id:sign-in-page");
-    await app.waitFor("id:directory-north.example.org");
-    await app.press("id:directory-north.example.org");
+    await app.type("id:provider-address", "https://north.example.org");
+    await app.press("id:provider-verify");
     await app.type("id:sign-in-email", "user@example.com");
     await app.type("id:sign-in-secret", "wrong");
     await app.press("id:sign-in-submit");
@@ -361,9 +361,9 @@ export function subscriptionsTests(platform: Platform) {
     await show(app);
     await app.press("id:add-menu");
     await app.chooseMenuItem("登录服务商…");
-    await app.waitFor("id:directory-cloud.example");
-    expect(app.enabled("id:directory-cloud.example")).toBe(false);
-    await app.press("id:directory-panel.example.com");
+    await app.waitFor("id:provider-address");
+    await app.type("id:provider-address", "https://panel.example.com");
+    await app.press("id:provider-verify");
     await app.type("id:sign-in-email", "user@example.com");
     for (const left of [4, 3, 2, 1]) {
       await app.clear("id:sign-in-secret");
@@ -397,7 +397,7 @@ export function subscriptionsTests(platform: Platform) {
     await app.press("label:首页 >> nth=0");
     await app.press("role:button[登录服务商]");
     await app.waitFor("id:sign-in-page");
-    await app.waitFor("id:directory-north.example.org");
+    await app.waitFor("id:provider-address");
   });
 
   test("subscriptions: a link from the URL scheme opens 从链接导入 filled in", async () => {

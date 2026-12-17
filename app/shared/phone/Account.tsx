@@ -106,21 +106,9 @@ export function ProviderAccounts(props: { add: () => void }) {
 
 export function Directory(props: { root?: boolean; bottom: number; push: (route: AccountRoute) => void; back?: () => void; subscriptions?: () => void }) {
   const insets = PageInsets();
-  const list = signal<Provider[] | null>(null);
-  const failed = signal(false);
-  const query = signal("");
-  const manual = signal(false);
   const address = signal("");
   const checking = signal(false);
   const error = signal("");
-  async function load() {
-    failed.set(false);
-    list.set(null);
-    try { list.set(await accountStore.listProviders()); } catch { failed.set(true); manual.set(true); }
-  }
-  void load();
-  const added = (provider: Provider) => accountStore.listAccounts().some(account => account.provider.host === provider.host);
-  const shown = () => (list() ?? []).filter(provider => `${provider.name}${provider.host}`.toLowerCase().includes(query().trim().toLowerCase()));
   function start(provider: Provider) {
     signInFlow.provider.set(provider);
     props.push("signin");
@@ -134,60 +122,13 @@ export function Directory(props: { root?: boolean; bottom: number; push: (route:
   }
   const body = <>
       <If when={props.root}><Text class="text-muted-foreground text-[13px] mx-5 -mt-1 mb-4">{w.intro}</Text></If>
-      <If when={failed()}>
-        <View class="mx-4 mb-3 mt-2 rounded-2xl px-4 py-3 flex-row items-center gap-3 bg-destructive/15">
-          <Glyph path={glyphs.alert} size={18} weight={2.2} color={token("destructive")} />
-          <Text class="text-foreground text-[14px] flex-1">{w.failed}</Text>
-          <Button accessibilityLabel={w.retry} onPress={() => void load()} class="h-8 px-3 rounded-full bg-field justify-center active:opacity-75">
-            <Text class="text-foreground text-[14px] font-semibold">{w.retry}</Text>
-          </Button>
+      <Group title={t.address} note={props.root ? t.noAccount : undefined}>
+        <View class="px-4 py-3 gap-2.5">
+          <Input class="h-11 rounded-xl bg-field px-3 text-foreground text-[15px] font-mono" style={{ placeholderColor: token("faint") }} accessibilityLabel={t.address}
+            placeholder="https://panel.example.com" keyboardType="url" autoCapitalize="none" value={address()} onChange={({ value }) => address.set(value)} />
+          <If when={!!error()}><Text class="text-destructive text-[13px]">{error()}</Text></If>
+          <CardAction variant="primary" label={checking() ? t.verifying : t.validate} busy={checking()} disabled={!address().trim() || checking()} onPress={() => void verify()} />
         </View>
-      </If>
-      <If when={!failed()}>
-        <View class="mx-4 mb-4 mt-2 h-9 rounded-full bg-field flex-row items-center pl-3 gap-2">
-          <Glyph path={glyphs.search} size={17} weight={2.2} color={token("muted-foreground")} />
-          <Input class="flex-1 h-9 text-foreground text-[17px]" style={{ placeholderColor: token("faint") }} accessibilityLabel={w.search} placeholder={w.search}
-            value={query()} onChange={({ value }) => query.set(value)} />
-        </View>
-        <Group title={list() ? t.builtin(list()!.length) : w.loading} note={t.listNote}>
-          <If when={list()} else={
-            <Each of={[0, 1, 2]}>{index =>
-              <View class="flex-row items-center gap-3 px-4 h-14">
-                <If when={index() > 0}><View class="absolute top-0 left-4 right-4 h-[0.5px] bg-separator" /></If>
-                <View class="size-9 rounded-xl bg-field" />
-                <View class="gap-1.5"><View class="h-3 w-28 rounded bg-field" /><View class="h-2.5 w-20 rounded bg-field" /></View>
-              </View>
-            }</Each>
-          }>
-            <Each of={shown()}>{(provider, index) =>
-              <Button accessibilityLabel={t.pair(provider().name, provider().host)} disabled={added(provider())} onPress={() => start(provider())}
-                android={{ ripple: {} }} class={`flex-row items-center gap-3 px-4 ${android ? "min-h-16" : "h-14 active:bg-foreground/5"} disabled:opacity-50`}>
-                <If when={index() > 0}><RowDivider left={64} /></If>
-                <ProviderLogo provider={provider()} size={36} />
-                <View class="flex-1">
-                  <Text class="text-foreground text-[17px]">{provider().name}</Text>
-                  <Text class="text-muted-foreground text-[13px]">{provider().host}</Text>
-                </View>
-                <If when={added(provider())} else={<If when={!android}><Glyph path={glyphs.forward} size={14} weight={2.4} color={token("faint")} /></If>}>
-                  <Text class="text-muted-foreground text-[13px]">{w.added}</Text>
-                </If>
-              </Button>
-            }</Each>
-            <If when={!shown().length}><Cell title={w.none} /></If>
-          </If>
-        </Group>
-      </If>
-      <Group title={failed() ? t.address : t.missing} note={props.root ? t.noAccount : undefined}>
-        <If when={manual()} else={
-          <Cell title={t.manual} tile={<IconTile path={glyphs.pencil} />} chevron onPress={() => manual.set(true)} />
-        }>
-          <View class="px-4 py-3 gap-2.5">
-            <Input class="h-11 rounded-xl bg-field px-3 text-foreground text-[15px] font-mono" style={{ placeholderColor: token("faint") }} accessibilityLabel={t.address}
-              placeholder="https://panel.example.com" keyboardType="url" autoCapitalize="none" value={address()} onChange={({ value }) => address.set(value)} />
-            <If when={!!error()}><Text class="text-destructive text-[13px]">{error()}</Text></If>
-            <CardAction variant="primary" label={checking() ? t.verifying : t.validate} busy={checking()} disabled={!address().trim() || checking()} onPress={() => void verify()} />
-          </View>
-        </If>
       </Group>
       <If when={props.root && props.subscriptions}>
         <Group><Cell title={t.link} tile={<IconTile path={glyphs.link} tint={token("primary")} />} chevron onPress={() => props.subscriptions?.()} /></Group>

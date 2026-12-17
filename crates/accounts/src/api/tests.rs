@@ -1070,8 +1070,8 @@ async fn cboard_sign_in_and_subscription() {
             .to_string();
     let user = json!({"status":"success","data":{"email":EMAIL,"uuid":"u-1"}}).to_string();
     let sub = json!({"status":"success","data":{
-        "plan_id":7,"token":"subtoken","expired_at":1900000000,"u":100,"d":200,
-        "transfer_enable":1000,"device_limit":3,"email":EMAIL,"alive_ip":2,
+        "plan_id":"7","token":"subtoken","expired_at":"1900000000","u":"100","d":"200",
+        "transfer_enable":"1000","device_limit":3,"email":EMAIL,"alive_ip":2,
         "plan":{"name":"Pro","speed_limit":100,"device_limit":5},
         "subscribe_url":"https://panel.example/sub?token=tok"
     }})

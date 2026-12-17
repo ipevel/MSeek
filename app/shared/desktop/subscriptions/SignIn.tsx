@@ -1,8 +1,7 @@
 import { cleanup, signal, untracked, View } from "nsh";
-import { Badge, Button, Field, Icon, IconButton, Label, metrics, os, Page, RadioList, Row, Section, Segmented, TextField } from "../../../ui/Desktop";
+import { Button, Field, IconButton, Label, metrics, os, Page, RadioList, Section, Segmented, TextField } from "../../../ui/Desktop";
 import { Banner } from "../../../ui/DesktopInputs";
-import { Avatar, ItemRow, Spinner } from "../../../ui/DesktopItems";
-import { SearchField } from "../../../ui/DesktopSearch";
+import { Avatar, ItemRow } from "../../../ui/DesktopItems";
 import type { AccountData, Provider } from "../../fixtures/account";
 import { useProfile } from "../../home/profiles";
 import { accountStore, usable } from "../../state/account";
@@ -15,18 +14,15 @@ import { s } from "./strings";
 
 const w = bilingual(accountStrings);
 const pa = bilingual(phoneAccountStrings);
-type Step = "list" | "manual" | "credentials" | "two" | "choose" | "empty";
+type Step = "manual" | "credentials" | "two" | "choose" | "empty";
 
 const logo = (provider: Provider, size?: number) =>
   <Avatar initial={provider.name.slice(0, 1)} icon={provider.host === "cloud.example" ? "cloud" : undefined} image={provider.logo} size={size} />;
 
 export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
   const ui = props.ui;
-  const step = signal<Step>("list");
+  const step = signal<Step>("manual");
   const trail = signal<Step[]>([]);
-  const list = signal<Provider[] | null>(null);
-  const failed = signal(false);
-  const query = signal("");
   const address = signal(untracked(() => props.address ?? ""));
   const checking = signal(false);
   const addressError = signal("");
@@ -70,14 +66,6 @@ export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
     done(result);
   }
 
-  async function load() {
-    failed.set(false);
-    list.set(null);
-    try { list.set(await accountStore.listProviders()); }
-    catch { failed.set(true); if (step() === "list") go("manual"); }
-  }
-  const added = (item: Provider) => accountStore.listAccounts().some(entry => entry.provider.host === item.host);
-  const shown = () => (list() ?? []).filter(item => `${item.name}${item.host}`.toLowerCase().includes(query().trim().toLowerCase()));
   function start(item: Provider) {
     provider.set(item);
     method.set("password"); secret.set(""); reveal.set(false);
@@ -92,7 +80,7 @@ export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
     catch (failure) { addressError.set((failure as Error).message === "added" ? w.added : failure instanceof BusinessError ? failure.message : w.invalid); }
     finally { checking.set(false); }
   }
-  if (untracked(() => address())) { step.set("manual"); void verify(); void load(); } else void load();
+  if (untracked(() => address())) void verify();
 
   async function send() {
     error.set("");
@@ -146,9 +134,9 @@ export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
   const locked = () => method() === "password" && accountStore.remainingAttempts() === 0;
   const message = () => ({ badPassword: locked() ? s.tooMany : accountStore.remainingAttempts() !== null ? s.attemptsLeft(w.badPassword, w.attempts(accountStore.remainingAttempts()!)) : w.badPassword,
     badCode: w.badCode, sendFailed: w.sendFailed } as Record<string, string>)[error()] ?? "";
-  const title = () => ({ list: w.login, manual: pa.manual, credentials: provider() ? s.signInTitle(provider()!.name) : w.login, two: w.two,
-    choose: w.choose, empty: s.emptyAccount })[step()];
-  const number = () => ({ list: s.step(1), manual: s.step(1), credentials: s.step(2), two: s.step(3), choose: s.lastStep, empty: s.lastStep })[step()];
+  const title = () => ({ manual: pa.manual, credentials: provider() ? s.signInTitle(provider()!.name) : w.login, two: w.two,
+    choose: w.choose, empty: s.emptyAccount } as Record<string, string>)[step()];
+  const number = () => ({ manual: s.step(1), credentials: s.step(2), two: s.step(3), choose: s.lastStep, empty: s.lastStep } as Record<string, string>)[step()];
   const size = () => os === "macos" ? 34 : 36;
 
   return <Page title={w.login} parents={[{ label: s.title, onPress: () => ui.nav.popTo(1) }]} id="sign-in-page">
@@ -158,36 +146,16 @@ export function SignInPage(props: { ui: SubscriptionsUi; address?: string }) {
       <Label size="small" tone="muted">{number()}</Label>
     </View>
 
-    <If when={step() === "list"}>
-      <SearchField id="provider-search" label={w.search} clearLabel={s.clearSearch} placeholder={w.search} value={query()} onChange={query.set} />
-      <Section list id="provider-list">
-        <If when={list()} else={<Row title={w.loading}><Spinner label={w.loading} /></Row>}>
-          <Each of={shown()} key={item => item.host}>{item =>
-            <ItemRow id={`directory-${item().host}`} title={item().name} lines={[{ text: item().host }]} leading={logo(item(), size())} disabled={added(item())}
-              chevron={!added(item())} badges={<If when={added(item())}><Badge label={w.added} /></If>} onPress={() => start(item())} />
-          }</Each>
-          <If when={!shown().length}><Row title={w.none} /></If>
-        </If>
-        <ItemRow id="provider-manual" title={pa.manual} leading={<View class="items-center" style={{ width: size() }}><Icon name="pencil" tone="accent" /></View>}
-          onPress={() => { address.set(""); addressError.set(""); go("manual"); }} />
-      </Section>
-      <View class="flex-row items-center gap-1 flex-wrap">
-        <Label size="small" tone="muted">{s.noAccount}</Label>
-        <Button id="sign-in-link" label={pa.link} variant="ghost" size="small" onPress={() => void ui.openLink()} />
-      </View>
-    </If>
-
     <If when={step() === "manual"}>
-      <If when={failed()}>
-        <Banner id="providers-failed" tone="warn" title={w.failed} action={{ label: w.retry, onPress: () => void load() }} />
-      </If>
       <Field label={pa.address} help={s.addressHelp} error={addressError()}>
         <TextField id="provider-address" label={pa.address} placeholder="https://panel.example.com" value={address()} mono invalid={!!addressError()}
           onChange={value => { address.set(value); addressError.set(""); }} onSubmit={() => void verify()} />
       </Field>
-      <If when={list() && !failed() && !trail().length}>
-        <View class="flex-row"><Button label={s.fromList} variant="ghost" size="small" onPress={() => { step.set("list"); trail.set([]); }} /></View>
-      </If>
+      <View class="flex-row items-center gap-2">
+        <Button id="provider-verify" label={checking() ? w.verifying : w.validate} disabled={checking()} onPress={() => void verify()} />
+        <Label size="small" tone="muted">{s.noAccount}</Label>
+        <Button id="sign-in-link" label={pa.link} variant="ghost" size="small" onPress={() => void ui.openLink()} />
+      </View>
     </If>
 
     <If when={step() === "credentials" && provider()}>
