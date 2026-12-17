@@ -101,21 +101,21 @@ jobs:
           shopt -s nullglob
           case "$APP" in
             macos)
-              files=(target/desktop/macos/release/*/MSeek-"$VERSION"-macos-*.dmg)
-              for archive in target/desktop/macos/release/*/"MSeek for Mac-$VERSION-macos-"*.tar.gz; do
+              files=(target/desktop/macos/unsigned/*/MSeek-"$VERSION"-macos-*.dmg)
+              for archive in target/desktop/macos/unsigned/*/"MSeek for Mac-$VERSION-macos-"*.tar.gz; do
                 asset="MSeek-for-Mac-$VERSION-macos-$ARCH.tar.gz"
                 mv "$archive" "$asset"
                 files+=("$asset")
               done
               ;;
             windows)
-              files=(target/desktop/windows/release/*/MSeek-"$VERSION"-windows-*.msi
-                     target/desktop/windows/release/*/MSeek-"$VERSION"-windows-*.zip)
+              files=(target/desktop/windows/unsigned/*/MSeek-"$VERSION"-windows-*.msi
+                     target/desktop/windows/unsigned/*/MSeek-"$VERSION"-windows-*.zip)
               ;;
             linux)
-              files=(target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.deb
-                     target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.rpm
-                     target/desktop/linux/release/*/MSeek-"$VERSION"-linux-*.tar.gz)
+              files=(target/desktop/linux/unsigned/*/MSeek-"$VERSION"-linux-*.deb
+                     target/desktop/linux/unsigned/*/MSeek-"$VERSION"-linux-*.rpm
+                     target/desktop/linux/unsigned/*/MSeek-"$VERSION"-linux-*.tar.gz)
               ;;
           esac
           printf 'artifact: %s\n' "${files[@]}"
