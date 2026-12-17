@@ -344,6 +344,7 @@ export function subscriptionsTests(platform: Platform) {
     await app.waitFor("id:sign-in-page");
     await app.type("id:provider-address", "https://north.example.org");
     await app.press("id:provider-verify");
+    await app.waitFor("id:sign-in-email");
     await app.type("id:sign-in-email", "user@example.com");
     await app.type("id:sign-in-secret", "wrong");
     await app.press("id:sign-in-submit");
@@ -364,6 +365,7 @@ export function subscriptionsTests(platform: Platform) {
     await app.waitFor("id:provider-address");
     await app.type("id:provider-address", "https://panel.example.com");
     await app.press("id:provider-verify");
+    await app.waitFor("id:sign-in-email");
     await app.type("id:sign-in-email", "user@example.com");
     for (const left of [4, 3, 2, 1]) {
       await app.clear("id:sign-in-secret");
